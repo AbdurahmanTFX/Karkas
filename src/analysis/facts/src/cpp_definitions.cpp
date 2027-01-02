@@ -51,6 +51,7 @@ struct Cutter {
   std::vector<TreeDef> defs;
   std::vector<ByteSpan> taken;   // the outermost definitions
   std::vector<TSNode> loose;     // what is no definition
+  int deep = 0;
 
   // Where the walk is: in a class, its name and the holes of its text.
   struct Place {
@@ -100,7 +101,10 @@ struct Cutter {
       if (t == "function_declarator") {
         TSNode name = past_type(field(d, "declarator"));
         const auto nt = type_of(name);
-        if (nt == "parenthesized_declarator") return {};  // int (*callback)(int)
+        if (nt == "parenthesized_declarator") {  // int (*callback)(int) is none, int (*callback_of(int a))(int) is one
+          d = name;
+          continue;
+        }
         return nt == "qualified_identifier" || nt == "identifier" || nt == "field_identifier" || nt == "operator_name" || nt == "destructor_name" || nt == "template_function" || nt == "type_identifier"
                    ? spelled(name)
                    : std::string();
@@ -124,6 +128,7 @@ struct Cutter {
   // "Ring<T>::pop" → "Ring::pop", "operator <" → "operator<"; a comma of an operator would end a list of names on a card.
   std::string spelled(TSNode name) const {
     std::string scope;
+    if (const TSNode p = member_pointer(name); !ts_node_is_null(p)) return tree.text(p);
     while (type_of(name) == "qualified_identifier") {
       if (TSNode s = field(name, "scope"); !ts_node_is_null(s)) scope += without_arguments(tree.text(s)) + "::";
       name = field(name, "name");
@@ -210,6 +215,8 @@ struct Cutter {
   // `whole`: what wraps the node and belongs to it (template <...>, typedef ... X).
   void walk(TSNode n, TSNode whole, const Place& at) {
     if (ts_node_is_null(whole)) whole = n;
+    if (deep == kDeepest) return loose.push_back(whole);
+    const Deeper deeper(deep);
     const auto t = type_of(n);
     if (t == "comment" || t == "preproc_include" || t == "using_declaration" || t == "preproc_call" || t == "access_specifier" || t == "empty_declaration" ||
         t == "namespace_alias_definition") {
@@ -323,8 +330,8 @@ struct Cutter {
 
 }  // namespace
 
-void cpp_definitions(TSNode root, std::string_view src, const BlockMacros& blocks, FileFacts& out, std::vector<ByteSpan>& bytes) {
-  Cutter c{TreeText(src, "cpp", &blocks), src, {}, {}, {}};
+void cpp_definitions(TSNode root, std::string_view src, const Instead& instead, FileFacts& out, std::vector<ByteSpan>& bytes) {
+  Cutter c{TreeText(src, "cpp", &instead), src, {}, {}, {}};
   c.walk(root, TSNode{}, {});
   std::ranges::stable_sort(c.defs, {}, [](const TreeDef& d) { return ts_node_start_point(d.whole).row; });
   out.rest = c.tree.rest(c.loose, c.taken);

@@ -2,6 +2,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -352,6 +353,61 @@ TEST_CASE("macros: the types of the parameters may stand between the head of a f
     CHECK(f.defs[1].name == "last");
   }
   CHECK(definitions("LIB_A(a) int b;\nint c;\nstruct R { int a; };\nint f(T);\nint g(T) noexcept;\nint d;\n") == "data b\ndata c\ntype R\ndeclaration f\ndeclaration g\ndata d\n");
+}
+
+// The names between the brackets are its parameters, with the types that stand behind them.
+TEST_CASE("macros: the parameters of a function with an old head are its own names") {
+  const auto one = [](const std::string& code) {
+    const auto f = analysis::analyze_cpp(code + "\n", true);
+    REQUIRE(f.defs.size() == 1);
+    std::string out = f.defs[0].kind + ": " + base::join(f.defs[0].calls, " ") + " | " + base::join(f.defs[0].uses, " ") + " | " + base::join(f.defs[0].writes, " ");
+    for (const auto& s : f.symbols) out += " | " + nlohmann::json::parse(s.signature)["params"].dump();
+    for (const auto& r : f.refs) out += " " + r.target;
+    return out;
+  };
+  CHECK(one("int f(a, b) int a; char *b; { a = 1; b[0] = 2; return g(a, b); }") == R"(function: g |  |  | [["int","a"],["char *","b"]] g)");
+  CHECK(one("int f(cb, n) int (*cb)(); int n; { return cb(n); }") == R"-(function:  |  |  | [["int (*)()","cb"],["int","n"]])-");
+  CHECK(one("int f(a) struct s *a; { return h(a->x); }") == R"(function: h | s |  | [["struct s *","a"]] h)");
+  CHECK(one("int f(a, b, c) int a, *b; { c = a; return b(c); }") == R"(function:  |  |  | [["int","a"],["int *","b"],["int","c"]])");
+  // Another type is another function.
+  const auto hash = [](const std::string& code) { return analysis::analyze_cpp(code, true).defs.at(0).hash; };
+  CHECK(hash("int f(a) int a; { return g(a); }\n") != hash("int f(a) long a; { return g(a); }\n"));
+  CHECK(hash("int f(a)\nint a;\n{ return g(a); }\n") == hash("int f(a) int a; { return g(a); }\n"));
+}
+
+TEST_CASE("macros: thousands of prototypes with a word behind them are read in a moment") {
+  std::string code;
+  for (int i = 0; i < 12000; ++i) code += "extern int f" + std::to_string(i) + "(void) LIB_X;\n";
+  const auto begin = std::chrono::steady_clock::now();
+  CHECK(analysis::analyze_cpp(code, true).defs.size() == 12000);
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(20));  // it took a minute
+}
+
+TEST_CASE("macros: a __stdcall before T::* says that it is a pointer to a member") {
+  const std::string last = "int last(int a) { return g(a); }\n";
+  CHECK(definitions("int a1(int (__stdcall T::*)(int)) { return g(1); }\n" + last) == "function a1\nfunction last\n");
+  CHECK(definitions("int a2(R (__stdcall T::*)(int));\n" + last) == "declaration a2\nfunction last\n");
+  CHECK(definitions("int (__stdcall T::*a3)() = &T::f;\n" + last) == "data a3\nfunction last\n");
+  CHECK(definitions("int a4(R (__stdcall n::T<int>::*)(int)) { return g(1); }\n" + last) == "function a4\nfunction last\n");
+  CHECK_FALSE(base::contains(definitions("typedef int (__stdcall T::*a5)();\n" + last), "type T\n"));
+  const auto f = analysis::analyze_cpp("int f(int (__cdecl *)(struct s *));\n", true);
+  REQUIRE(f.symbols.size() == 1);
+  CHECK(nlohmann::json::parse(f.symbols[0].signature)["params"].dump() == R"-([["int ( *)(struct s *)",""]])-");
+}
+
+// lua.h says all it has so: none of its 98 functions was found.
+TEST_CASE("macros: a function keeps its name in brackets") {
+  CHECK(definitions("LIB_API int (f1) (struct s *a);\nLIB_API const char *(f2) (int a, int b);\nextern int (f3)(int);\nLIB_API LIB_T (f4) (int);\nint (f5)(int a) { return g(a); }\nR (f6)(int a) { return g(a); }\nint (f7)(a) int a; { return g(a); }\n") ==
+        "declaration f1\ndeclaration f2\ndeclaration f3\ndeclaration f4\nfunction f5\nfunction f6\nfunction f7\n");
+  CHECK(definitions("struct S {\n  int (f1)(int a) { return g(a); }\n  int (f2)(int);\n  int (*f3)(int);\n};\nint (S::f2)(int a) { return h(a); }\n") == "type S\nfunction S::f1\ndeclaration S::f2\nfunction S::f2\n");
+  CHECK(definitions("int (*a1)(int);\nint (T::*a2)(int) = 0;\nint T::*a3 = 0;\nint (*a4[2])(int);\n") == "data a1\ndata a2\ndata a3\ndata a4\n");
+  const auto f = analysis::analyze_cpp("LIB_API int (f1) (struct s *a);\nint (*f2(int a))(char) { return g(a); }\nvoid f3(int T::*a, int (T::*b)(int)) { h(a, b); }\n", true);
+  REQUIRE(f.symbols.size() == 3);
+  CHECK(nlohmann::json::parse(f.symbols[0].signature).dump() == R"-({"const":false,"noexcept":false,"params":[["struct s *","a"]],"ret":"int"})-");
+  CHECK(f.symbols[1].name == "f2");
+  CHECK(nlohmann::json::parse(f.symbols[1].signature).dump() == R"-({"const":false,"noexcept":false,"params":[["int","a"]],"ret":"int (*)(char)"})-");
+  CHECK(nlohmann::json::parse(f.symbols[2].signature)["params"].dump() == R"-([["int T::*","a"],["int (T::*)(int)","b"]])-");
+  CHECK(base::join(f.defs.at(2).uses, " ") == "T");
 }
 
 TEST_CASE("macros: a type named like a try, and a function named like a catch, keep their names") {

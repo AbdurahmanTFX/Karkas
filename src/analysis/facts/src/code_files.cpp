@@ -218,7 +218,7 @@ bool whole_in_headers(const project::Schema& schema, const std::vector<CodeFile>
     const auto text = base::read_file(schema.root / f.path);
     if (f.skeleton || !text) return false;
     const auto lines = base::split(*text, '\n', false);
-    for (const auto& d : analyze_cpp(*text, true).defs) {
+    for (const auto& d : analyze_cpp(*text, true, f.path).defs) {
       if (d.kind == "function") {
         bodies.push_back(d.name);
         written.insert(last_name(d.name));

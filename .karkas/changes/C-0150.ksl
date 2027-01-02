@@ -1,0 +1,8 @@
+@change C-0150
+from    mcp
+reason  T-0039: whether a file is C or C++ is known by its name, and only where the name does not say it is it guessed by what the file holds. analyze_cpp gets the name of the file.
+status  approved
+--- diff
+~ @block analysis.facts
+- fn      analyze_cpp(content, api) -> FileFacts
++ fn      analyze_cpp(content, api, file) -> FileFacts

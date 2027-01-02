@@ -13,8 +13,8 @@ using namespace kk;
 namespace {
 
 // What a file says: its definitions with their calls, uses and writes, its symbols with their parameters, its calls.
-std::string facts(const std::string& text) {
-  const auto f = analysis::analyze_cpp(text, true);
+std::string facts(const std::string& text, const std::string& file = {}) {
+  const auto f = analysis::analyze_cpp(text, true, file);
   std::string out;
   for (const auto& d : f.defs) {
     out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ": " + base::join(d.calls, " ") + " | " + base::join(d.uses, " ") + " | " + base::join(d.writes, " ") + "\n";
@@ -154,4 +154,42 @@ TEST_CASE("c names: a function and a type of C may have such a name, also where 
   const auto f = facts("typedef int template;\ntemplate t1(template a) { return b1(a); }\nint t2(int class, int n) { return tab[n] < class && n > 0; }\n");
   CHECK(base::contains(f, "function t1 2-2: b1 | template | \n"));
   CHECK(base::contains(f, "function t2 3-3:  | tab | \n"));
+}
+
+// Where a word of C++ stands behind another word that says how, and not of what type, it is no name.
+TEST_CASE("c names: a small file of C++ needs no other sign of it") {
+  CHECK(facts("static decltype(g()) x = h();\n").starts_with("data x 1-1: "));
+  CHECK(facts("constexpr decltype(x) z = h();\n").starts_with("data z 1-1: "));
+  CHECK_FALSE(base::contains(facts("inline decltype(auto) f() { return g(); }\n"), "decltype |"));
+  for (const std::string code : {"bool f(bool a, bool b) { return a and not (b); }", "int f(int a, int b) { return a bitand compl (b); }", "task f(int* p) { co_return new (p) T; }", "task f(bool x) { co_await not (x); }"}) {
+    CAPTURE(code);
+    const auto f = facts(code + "\n");
+    for (const char* word : {"call not", "call compl", "call new"}) CHECK_FALSE(base::contains(f, word));
+  }
+  const auto f = facts("LIB_KEY(operator)\nstruct S { operator bool() const { return g(); } int k() { return h(); } };\n");
+  CHECK(base::contains(f, "function S::operator bool 2-2: g "));
+  CHECK(base::contains(f, "function S::k 2-2: h "));
+  CHECK_FALSE(base::contains(f, "S::g"));
+}
+
+TEST_CASE("c names: what a file is called says what it is written in") {
+  const std::string c = "struct s { int class; struct s *new; };\nint k(struct s *template) { template->class = 1; return g(template->new->class); }\n";
+  for (const std::string line : {"void e(void) { asm volatile(\"mfence\" ::: \"memory\"); }", "void e(int a) { asm(\"cpuid\" : \"=a\"(a) :: \"ebx\"); }", "int e(char *arg) { char *operator = (char *)arg; return h(operator); }",
+                                 "int e(int c) { int operator = (c == 1) ? 1 : 2; return operator; }", "int e(int template) { return template < 5; }", "void e(int a) { if (a) { h(); } catch(3); }",
+                                 "void e(int a) { if (a) goto public; h();\npublic:\n  h(); }", "[[nodiscard, gnu::pure]] int f(int a);", "#if !defined(SWIG) && defined(__cplusplus)\ntemplate <class T> struct A {};\n#endif",
+                                 "#define CXX __cplusplus\n#if CXX\ntemplate <class T> struct A {};\n#endif", "#if 0\ntemplate <class T> struct A {};\n#endif"}) {
+    CAPTURE(line);
+    CHECK(base::contains(facts(line + "\n" + c, "src/x.c"), ": g | s | \n"));
+  }
+  // Without a name, or in a header, where only what it says can tell.
+  for (const std::string line : {"void e(void) { asm volatile(\"mfence\" ::: \"memory\"); }", "static inline void e(int a) { __asm__ __volatile__(\"cpuid\" : \"=a\"(a) :: \"ebx\"); }", "int e(int template) { return template < 5; }",
+                                 "[[nodiscard, gnu::pure]] int f(int a);", "#if !defined(SWIG) && defined(__cplusplus)\ntemplate <class T> struct A {};\n#endif"}) {
+    CAPTURE(line);
+    CHECK(base::contains(facts(line + "\n" + c, "src/x.h"), ": g | s | \n"));
+    CHECK(base::contains(facts(line + "\n" + c), ": g | s | \n"));
+  }
+  // In a file of C++ none of these words is ever a name.
+  const std::string cpp = "LIB_KEY(x, decltype);\nint f(int a) { return LIB_OP(a, new) + g(a); }\n";
+  CHECK(facts(cpp, "x.cpp") == facts(cpp, "x.hh"));
+  CHECK_FALSE(base::contains(facts("LIB(new);\nauto p = new (q) T;\n", "x.cc"), "call new"));
 }

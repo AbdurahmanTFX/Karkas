@@ -1,6 +1,7 @@
 // What a file of C or C++ names of others: the places it calls a function from, the files it includes.
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <string>
 
 #include "kk/analysis/cpp_facts.hpp"
@@ -89,4 +90,26 @@ TEST_CASE("refs: an expression may be as deep as it likes") {
     CHECK(calls(head + many("f(", 30000) + "1" + many(")", 30000) + tail).ends_with(" z:2"));
   }
   CHECK(calls("int a[] = " + many("{", 30000) + "f(1)" + many("}", 30000) + ";\nint h() { return z(); }\n") == "f:1 z:2");
+}
+
+TEST_CASE("refs: what a template is given and what a binding names") {
+  CHECK(calls("template <> struct X<f1(1)> {};\ntypedef X<f2(1)> A;\ntemplate <class T> concept C = f3<T>() && requires(T a) { f4(a); };\ntemplate <class T> requires (f5<T>()) void g(T a) { f6(a); }\n") == "f1:1 f2:2 f3:3 f4:3 f5:4 f6:4");
+  CHECK(calls("void g() {\n  auto [x, y] = f1(1);\n  x(1);\n  y(2);\n  for (auto& [k, v] : f2()) k(v(1));\n}\n") == "f1:2 f2:5");
+  CHECK(calls("int k() { extern int (f)(int); return f(1); }\nint m() { int ((*p))(int); return p(1); }\n") == "f:1");
+}
+
+TEST_CASE("refs: thousands of local names are read in a moment") {
+  std::string code = "void f() {\n", list = "void g() { int a = 0";
+  for (int i = 0; i < 12000; ++i) code += "  auto x" + std::to_string(i) + " = make(y);\n", list += ", b" + std::to_string(i) + " = 1";
+  const auto begin = std::chrono::steady_clock::now();
+  CHECK(analysis::analyze_cpp(code + "}\n" + list + "; }\n", true).refs.size() == 12000);
+  CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(20));  // it took a minute
+}
+
+TEST_CASE("refs: names and namespaces as deep as they like end no program") {
+  std::string spaces, name = "void ", close;
+  for (int i = 0; i < 20000; ++i) spaces += "namespace a { ", close += "}";
+  for (int i = 0; i < 100000; ++i) name += "a::";
+  CHECK_NOTHROW(analysis::analyze_cpp(spaces + "void f() { g(); }\n" + close, true));
+  CHECK_NOTHROW(analysis::analyze_cpp(name + "f() { g(); }\nint h() { return k(); }\n", true));
 }

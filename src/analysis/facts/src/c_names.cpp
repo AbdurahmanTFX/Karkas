@@ -38,10 +38,15 @@ const std::map<std::string_view, std::string_view> kBehind = {
 using Words = std::set<std::string_view>;
 const Words kTags = {"struct", "union", "enum"};
 
-// Reads the code once: where such words stand, and whether it is C++ after all.
+// They say how, not of what type: what follows them is no name yet.
+const Words kHow = {"static", "inline", "const", "constexpr", "consteval", "constinit", "extern", "volatile", "register", "thread_local", "typedef"};
+const Words kSigns = {"and", "or", "xor", "bitand", "bitor", "not", "compl", "co_return", "co_await", "co_yield"};
+const Words kAssembler = {"asm", "__asm__", "__asm"};
+
+// Reads the code once: where such words stand, and whether it is C++ after all. `c`: it is C for sure.
 class Reader {
  public:
-  explicit Reader(std::string_view code) : code_(code), in_(code) {}
+  Reader(std::string_view code, bool c) : code_(code), in_(code), c_(c) {}
 
   struct Word {
     std::vector<std::size_t> at;
@@ -57,11 +62,16 @@ class Reader {
         continue;
       }
       if (!for_cpp()) {
-        if (t.kind == 'q' && before_.kind != '[') return false;  // [[gnu::packed]] is C too
-        if (t.kind == 'w' && word(t)) return false;
+        if (t.kind == 'q' && !c_ && assembler_ == 0 && !attribute_) return false;
+        if (t.kind == 'w' && word(t) && !c_) return false;
       }
-      if (t.kind == '(') ++depth_;
-      if (t.kind == ')' && depth_ > 0) --depth_;
+      if (t.kind == '(') {
+        ++depth_;
+        if (assembler_ == 0 && last_.kind == 'w' && (kAssembler.contains(view(last_)) || (view(last_).contains("volatile") && kAssembler.contains(view(before_))))) assembler_ = depth_;  // asm("" ::: "memory")
+      }
+      if (t.kind == ')' && depth_ > 0 && depth_-- == assembler_) assembler_ = 0;
+      if (t.kind == '[' && last_.kind == '[') attribute_ = true;  // [[gnu::packed]] is C too
+      if (t.kind == ']') attribute_ = false;
       before_ = last_;
       last_ = t;
     }
@@ -75,7 +85,9 @@ class Reader {
   // #ifdef __cplusplus: what stands in it is not for C.
   void line(std::string_view said) {
     if (said.starts_with("if")) {
-      const bool asks = said.contains("__cplusplus"), no = said.starts_with("ifndef") || said.contains("!");
+      const auto at = said.find("__cplusplus");
+      const auto before = base::trim(said.substr(0, std::min(at, said.size())));
+      const bool asks = at != npos, no = said.starts_with("ifndef") || before.ends_with("!") || before.ends_with("!defined") || before.ends_with("!defined(");
       branches_.push_back({asks && !no, asks && no});
     } else if (said.starts_with("el") && !branches_.empty()) {
       branches_.back() = {branches_.back().second, false};
@@ -97,7 +109,8 @@ class Reader {
     if (rule == kBehind.end()) return false;
     auto& found = words[rule->first];
     found.at.push_back(t.from);
-    const bool type = (last_.kind == 'w' && !is_statement(said)) || (last_.kind == '*' && before_.kind == 'w' && !is_statement(view(before_)));
+    const auto tells = [](std::string_view x) { return !is_statement(x) && !kHow.contains(x) && !kSigns.contains(x); };
+    const bool type = (last_.kind == 'w' && tells(said)) || (last_.kind == '*' && before_.kind == 'w' && tells(view(before_)));
     found.name = found.name || member || kTags.contains(said) || rule->second.contains(arrow(next) ? 'A' : next.kind) || (type && next.kind == '(');  // int new(int a)
     return false;
   }
@@ -108,21 +121,22 @@ class Reader {
     const auto one_of = [](char c, std::string_view of) { return of.contains(c); };
     const bool begins = last_.kind == 0 || one_of(last_.kind, ";{}:>)");
     const bool named = next.kind == 'w' || next.kind == 'q';
-    if (w == "template") return next.kind == '<' && depth_ == 0 && (begins || last_.kind == 'w');  // but for (; template < 5;)
+    if (w == "template") return next.kind == '<' && depth_ == 0 && (begins || last_.kind == 'w') && !is_statement(said);  // but for (; template < 5;)
     if (w == "class") return next.kind == 'w' && (begins || said == "friend" || said == "enum" || said == "typedef" || said == "export");
     if (w == "namespace") return (named || next.kind == '{') && (begins || said == "using" || said == "inline" || said == "export");
     if (w == "public" || w == "private" || w == "protected") return next.kind == ':' && begins;
     if (w == "static_cast" || w == "const_cast" || w == "reinterpret_cast" || w == "dynamic_cast") return next.kind == '<';
+    if (w == "operator" && next.kind == 'w') return !kTags.contains(said);
     if (w == "operator") return is_operator(next, ahead) && (last_.kind == 'w' || last_.kind == 'q' || one_of(last_.kind, "&*>]")) && !is_statement(said) && !kTags.contains(said);
     if (w == "typename") return named && last_.kind != '*' && last_.kind != 'w';
     if (w == "using" || w == "explicit" || w == "virtual" || w == "mutable" || w == "concept") return (named || next.kind == '~') && (begins || said == "constexpr" || said == "inline");
     if (w == "try") return next.kind == '{' && begins;
     if (w == "catch") return next.kind == '(' && last_.kind == '}';
     if (w == "throw") return (begins && (named || one_of(next.kind, "ns;"))) || (last_.kind == ')' && next.kind == '(');
-    if (w == "not" || w == "compl") return (named || next.kind == 'n') && (last_.kind != 'w' || is_statement(said) || said == "and" || said == "or");
-    if (w == "decltype") return next.kind == '(' && last_.kind != 'w' && last_.kind != '*';
+    if (w == "not" || w == "compl") return (named || next.kind == 'n') && (last_.kind != 'w' || is_statement(said) || kSigns.contains(said));
+    if (w == "decltype") return next.kind == '(' && (last_.kind == 'w' ? kHow.contains(said) : last_.kind != '*');
     if (w == "new") {
-      if (!one_of(last_.kind, "=(,{?:") && said != "return") return false;
+      if (!one_of(last_.kind, "=(,{?:") && said != "return" && !kSigns.contains(said)) return false;
       for (int depth = next.kind == '(' ? 1 : 0; depth > 0;) {  // new (place) T
         const Token t = ahead.next();
         if (t.kind == 0 || t.kind == ';') return false;
@@ -148,8 +162,11 @@ class Reader {
 
   std::string_view code_;
   Tokens in_;
+  bool c_;
   Token before_, last_;                          // the two before the one that is read
   int depth_ = 0;                                // in so many "("
+  int assembler_ = 0;                            // the "(" of asm(...) that is open
+  bool attribute_ = false;                       // in [[...]]
   std::vector<std::pair<bool, bool>> branches_;  // of each open #if: this branch is for C++, the next one is
 };
 
@@ -163,8 +180,12 @@ std::size_t word_in(std::string_view text, std::string_view word, std::size_t fr
 
 }  // namespace
 
-CNames::CNames(std::string& code) {
-  Reader in(code);
+CNames::CNames(std::string& code, std::string_view file) {
+  const auto dot = file.rfind('.');
+  const auto kind = dot == npos ? std::string() : base::to_lower(file.substr(dot + 1));
+  static const Words kCpp = {"cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "h++", "ipp", "tpp", "tcc", "ixx", "cppm", "mm", "cu"};
+  if (kCpp.contains(kind) || file.ends_with(".C")) return;
+  Reader in(code, kind == "c");
   if (!in.read()) return;
   for (const auto& [word, found] : in.words) {
     if (!found.name) continue;

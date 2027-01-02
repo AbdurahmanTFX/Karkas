@@ -20,15 +20,6 @@ namespace kk::analysis {
 // "env:NAME" and "file:path/name.ext" in a piece of code: what blocks share without a call. Sorted.
 std::vector<std::string> shared_flows(std::string_view code);
 
-// mask_code with its strings in other hands: `inside` is given a quote that opens one, leaves in the text what it wants and
-// says where to go on.
-using InsideString = std::function<std::size_t(std::size_t quote, std::string& text)>;
-std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
-bool runs_on(const project::Language& lang, char quote);  // over the end of the line
-// The end of the regular expression of JavaScript that begins with the "/" at `i`, whose quotes open no string; `i` when it divides or closes a
-// tag. `before`: the code up to it without its comments, as far as it is known.
-std::size_t regex_end(const project::Language& lang, std::string_view text, std::size_t i, std::string_view before);
-
 // The code ends with the word that starts a definition: "  def ", "function* ". The name after it is no call.
 bool defines_next(std::string_view before);
 
@@ -37,8 +28,29 @@ std::string code_with_values(const project::Language& lang, std::string_view tex
 
 using ByteSpan = std::pair<std::uint32_t, std::uint32_t>;
 
-// A class of C++ has no member "LIB_A { ... }": the parser is given a function "$0() { ... }" in its place, and this says that $0 is LIB_A.
-using BlockMacros = std::map<std::string, std::string, std::less<>>;
+// What the parser is given in place of something it does not know.
+struct Instead {
+  // A class of C++ has no member "LIB_A { ... }": a function "$0() { ... }" stands there, and $0 is LIB_A.
+  std::map<std::string, std::string, std::less<>> blocks;
+  // int f(a, b) int a; char *b; {: int f(int a, char *b) {. Type and name of each, by the place of the "(".
+  using Parameters = std::vector<std::pair<std::string, std::string>>;
+  std::map<std::uint32_t, Parameters> old_heads;
+
+  [[nodiscard]] const Parameters* old_head(TSNode parameters) const;
+};
+
+// Namespaces in namespaces, classes in classes: nobody writes so many, and the stack of the program has an end.
+inline constexpr int kDeepest = 1000;
+class Deeper {
+ public:
+  explicit Deeper(int& depth) : depth_(depth) { ++depth_; }
+  ~Deeper() { --depth_; }
+  Deeper(const Deeper&) = delete;
+  Deeper& operator=(const Deeper&) = delete;
+
+ private:
+  int& depth_;
+};
 
 // A definition of a syntax tree while its file is being cut.
 struct TreeDef {
@@ -53,7 +65,7 @@ struct TreeDef {
 // Hashes and names of the pieces of one syntax tree.
 class TreeText {
  public:
-  TreeText(std::string_view src, std::string_view lang, const BlockMacros* blocks = nullptr) : src_(src), lang_(lang), blocks_(blocks) {}
+  TreeText(std::string_view src, std::string_view lang, const Instead* instead = nullptr) : src_(src), lang_(lang), instead_(instead) {}
 
   [[nodiscard]] std::string text(TSNode n) const;
   [[nodiscard]] static ByteSpan span(TSNode n) { return {ts_node_start_byte(n), ts_node_end_byte(n)}; }
@@ -74,18 +86,21 @@ class TreeText {
 
   std::string_view src_;
   std::string_view lang_;
-  const BlockMacros* blocks_;
+  const Instead* instead_;
 };
 
 // Base::operator=(lib::move(x)) behind an arrow: the parser loses the operator and takes the rest for a name in Base.
 bool loses_operator(TSNode name);
 
+// The name in T::*p, a pointer to a member: p. No node where `d` is none.
+TSNode member_pointer(TSNode d);
+
 // `bytes`: the extent of each of out.defs.
-void cpp_definitions(TSNode root, std::string_view src, const BlockMacros& blocks, FileFacts& out, std::vector<ByteSpan>& bytes);
+void cpp_definitions(TSNode root, std::string_view src, const Instead& instead, FileFacts& out, std::vector<ByteSpan>& bytes);
 
 // The macros in the declarations of C and C++ become blanks: to the parser LIB_API of "LIB_API int f(void)" is the type and of "class LIB_API
 // Ring { ... }" the name (T-0012). Every place stays where it was.
-void blank_declaration_macros(std::string& code, BlockMacros& blocks);
+void blank_declaration_macros(std::string& code, Instead& instead);
 
 // An #if whose branches do not close the braces they open, from its first line to its #endif.
 using Conditional = ByteSpan;
@@ -129,5 +144,15 @@ void tag_definitions(TSNode root, std::string_view src, std::string_view lang, s
 
 // The symbols of `out` tell where the definitions start.
 void lexical_definitions(const project::Language& lang, std::string_view text, std::string_view file, FileFacts& out);
+
+// mask_code with its strings in other hands: `inside` is given a quote that opens one, leaves in the text what it wants and
+// says where to go on.
+using InsideString = std::function<std::size_t(std::size_t quote, std::string& text)>;
+std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
+bool runs_on(const project::Language& lang, char quote);  // over the end of the line
+
+// The end of the regular expression of JavaScript that begins with the "/" at `i`, whose quotes open no string; `i` when it divides or closes a
+// tag. `before`: the code up to it without its comments, as far as it is known.
+std::size_t regex_end(const project::Language& lang, std::string_view text, std::size_t i, std::string_view before);
 
 }  // namespace kk::analysis

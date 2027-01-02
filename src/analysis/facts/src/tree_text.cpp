@@ -45,6 +45,7 @@ TSNode declared(TSNode d) {
   for (int depth = 0; depth < 10 && !ts_node_is_null(d); ++depth) {
     const auto t = type_of(d);
     if (t == "identifier" || t == "structured_binding_declarator") return d;
+    if (t == "qualified_identifier") return member_pointer(d);
     TSNode inner = field(d, "declarator");
     if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
     d = inner;
@@ -73,6 +74,18 @@ TSNode assigned(TSNode n) {
 
 }  // namespace
 
+const Instead::Parameters* Instead::old_head(TSNode parameters) const {
+  const auto it = ts_node_is_null(parameters) ? old_heads.end() : old_heads.find(ts_node_start_byte(parameters));
+  return it == old_heads.end() ? nullptr : &it->second;
+}
+
+TSNode member_pointer(TSNode d) {
+  while (type_of(d) == "qualified_identifier") d = field(d, "name");
+  if (type_of(d) != "pointer_type_declarator") return TSNode{};
+  while (!ts_node_is_null(d) && type_of(d) != "type_identifier") d = field(d, "declarator");
+  return d;
+}
+
 bool loses_operator(TSNode name) {
   if (!ts_node_has_error(name)) return false;
   for (std::uint32_t i = 0; i < ts_node_child_count(name); ++i) {
@@ -89,9 +102,9 @@ std::string TreeText::text(TSNode n) const {
 }
 
 const std::string* TreeText::block_macro(std::string_view name) const {
-  if (blocks_ == nullptr || !name.starts_with('$')) return nullptr;
-  const auto it = blocks_->find(name);
-  return it == blocks_->end() ? nullptr : &it->second;
+  if (instead_ == nullptr || !name.starts_with('$')) return nullptr;
+  const auto it = instead_->blocks.find(name);
+  return it == instead_->blocks.end() ? nullptr : &it->second;
 }
 
 void TreeText::tokens(TSNode start, const std::vector<ByteSpan>& holes, std::string_view own, std::string& out, bool* named) const {
@@ -134,13 +147,14 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     const auto k = type_of(x);
     return k == "template_method" || k == "template_function" ? field(x, "name") : x;
   };
-  auto template_args = [&](auto&& self, TSNode x) -> void {
-    if (ts_node_is_null(x)) return;
-    if (type_of(x) == "template_argument_list") {
-      push_children(x, next);
-      return;
+  auto template_args = [&](TSNode from) {
+    std::vector<TSNode> open{from};
+    while (!open.empty()) {
+      const TSNode x = open.back();
+      open.pop_back();
+      if (type_of(x) == "template_argument_list") push_children(x, next);
+      else if (!ts_node_is_null(x)) push_children(x, open);
     }
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(x); ++i) self(self, ts_node_named_child(x, i));
   };
   if (t == "call_expression") {
     TSNode f = field(n, "function");
@@ -150,7 +164,7 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     } else if (ft == "field_expression") {
       const auto [scope, last] = scope_of(field(f, "field"));
       const auto name = text(last_of(last));
-      template_args(template_args, field(f, "field"));
+      template_args(field(f, "field"));
       TSNode object = field(f, "argument");
       if (scope.empty()) into.calls.insert((type_of(object) == "this" ? "this." : ".") + name);
       else if (scope != "std" && !scope.starts_with("std::")) into.calls.insert(scope + "::" + name);  // this->Base::name(): of that class, not of its own
@@ -159,7 +173,7 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
       const auto [scope, last] = scope_of(f);
       const auto name = text(last_of(last));
       if (scope != "std" && !scope.starts_with("std::")) into.calls.insert(scope.empty() ? name : scope + "::" + name);
-      template_args(template_args, f);
+      template_args(f);
     } else if (!ts_node_is_null(f)) {
       next.push_back(f);
     }
@@ -175,7 +189,7 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
       if (lt == "identifier" || lt == "type_identifier") into.uses.insert(text(last));
       else if (lt == "template_type" || lt == "template_function") into.uses.insert(text(field(last, "name")));
     }
-    template_args(template_args, n);
+    template_args(n);
     return;
   }
   if (t == "identifier" || t == "type_identifier" || t == "namespace_identifier" || t == "field_identifier") {
@@ -184,6 +198,9 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     if (macro != nullptr) into.uses.insert(*macro);
     else if (t != "field_identifier") into.uses.insert(name);
     return;
+  }
+  if (const auto* old = t == "parameter_list" && instead_ != nullptr ? instead_->old_head(n) : nullptr; old != nullptr) {
+    for (const auto& p : *old) into.locals.insert(p.second);
   }
   if (t == "type_parameter_declaration" || t == "optional_type_parameter_declaration") {
     for (std::uint32_t i = 0; i < ts_node_named_child_count(n); ++i) {
@@ -197,7 +214,7 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     const char* f = ts_node_field_name_for_child(n, i);
     if (f == nullptr || std::strcmp(f, "declarator") != 0) continue;
     const TSNode d = declared(ts_node_child(n, i));
-    if (type_of(d) == "identifier") {
+    if (type_of(d) == "identifier" || type_of(d) == "type_identifier") {
       into.locals.insert(text(d));
     } else if (!ts_node_is_null(d)) {
       for (std::uint32_t k = 0; k < ts_node_named_child_count(d); ++k) into.locals.insert(text(ts_node_named_child(d, k)));

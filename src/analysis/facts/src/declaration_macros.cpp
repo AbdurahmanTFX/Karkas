@@ -13,6 +13,7 @@
 
 #include "cpp_tokens.hpp"
 #include "definitions.hpp"
+#include "kk/base/text.hpp"
 
 namespace kk::analysis {
 
@@ -51,7 +52,7 @@ const WordSet kBehindParameters = {"const", "volatile", "noexcept", "throw", "ov
 // are more are macros. Bodies of functions are passed over.
 class Heads {
  public:
-  Heads(std::string& code, BlockMacros& blocks) : code_(code), in_(code), blocks_(blocks) {}
+  Heads(std::string& code, Instead& instead) : code_(code), in_(code), instead_(instead) {}
 
   void read() {
     for (Token t = in_.next(true); t.kind != 0; t = in_.next(true)) {
@@ -115,10 +116,11 @@ class Heads {
   // LIB_A { ... } in a class. The parser can follow one of them at best, and a second one ends the class for it. So it becomes a function without a type.
   void block(const Word& w) {
     const auto name = text(w);
-    const auto known = std::ranges::find(blocks_, name, &BlockMacros::value_type::second);
-    auto as = known != blocks_.end() ? known->first : "$" + std::to_string(blocks_.size());
+    auto& blocks = instead_.blocks;
+    const auto known = std::ranges::find(blocks, name, [](const auto& b) { return b.second; });
+    auto as = known != blocks.end() ? known->first : "$" + std::to_string(blocks.size());
     as.resize(name.size() - 2, '_');
-    if (known == blocks_.end() && !blocks_.emplace(as, name).second) return;
+    if (known == blocks.end() && !blocks.emplace(as, name).second) return;
     code_.replace(w.from, name.size(), as + "()");
   }
 
@@ -183,10 +185,10 @@ class Heads {
         words_.clear();
         return;
       case '(':
-        if (macro_call()) return;
+        if (name_in_brackets(t.from) || macro_call()) return;
         declares_ = words_.size() > 1;
         end('(');
-        if (scopes_.empty() || !scopes_.back().type) old_parameters();
+        if (scopes_.empty() || !scopes_.back().type) old_parameters(t.from);
         parameters();
         over_ = true;
         return;
@@ -200,6 +202,22 @@ class Heads {
     end(t.kind);
     if (t.kind == ':' && key_ != npos && !enum_) bases();
     over_ = true;
+  }
+
+  // int (f)(int a);: C keeps a macro of that name away like this. The brackets go, and it is int f(int a);
+  bool name_in_brackets(std::size_t open) {
+    if (words_.empty()) return false;
+    const bool type = !words_.back().capitals || words_.back().pointer || (words_.size() > 1 && code_[open - 1] == ' ');
+    if (!type) return false;  // LIB_TEST(a)(b), static LIB_TEST(a)(b); but LIB_API LIB_T (a)(b)
+    Tokens ahead = in_;
+    if (ahead.next().kind != 'w') return false;
+    Token close = ahead.next();
+    for (; close.kind == 'q'; close = ahead.next()) {
+      if (ahead.next().kind != 'w') return false;
+    }
+    if (close.kind != ')' || ahead.next().kind != '(') return false;
+    code_[open] = code_[close.from] = ' ';
+    return true;
   }
 
   // class K : public LIB_BASE(A), B {: to the parser only a class can be a base, and this one is the head of a function.
@@ -405,24 +423,68 @@ class Heads {
     }
   }
 
-  // int f(a, b) int a; char *b; {: with the types of the parameters behind it, the way of C before 1989, the parser does not know it for a function.
-  void old_parameters() {
+  // int f(a, b) int a; char *b; {: the way of C before 1989, which the parser does not know for a function. It is given int f(int a, char *b) {,
+  // each word where it stood. `open`: the place of the "(".
+  void old_parameters(std::size_t open) {
+    Instead::Parameters all;
     Tokens ahead = in_;
     for (char kind = ','; kind != ')'; kind = ahead.next().kind) {
-      if (kind != ',' || ahead.next().kind != 'w') return;
+      const Token name = kind == ',' ? ahead.next() : Token{};
+      if (name.kind != 'w') return;
+      all.emplace_back(std::string(), view(name));
     }
     const auto from = ahead.at();
-    std::size_t to = npos;
-    for (Token t = ahead.next(); t.kind != '{'; t = ahead.next()) {  // each a declaration
-      if (t.kind != 'w') return;
-      while (t.kind != ';') {
-        if (t.kind == 0 || t.kind == '{' || t.kind == '}' || t.kind == '=' || t.kind == 'q') return;
-        t = ahead.next();
-      }
-      to = t.to;
+    std::vector<std::size_t> ends;                          // each ";"
+    std::vector<std::pair<std::size_t, std::size_t>> gone;  // of int a, *b, (*c)(); what would be no parameter: the "*" of b, and c
+    for (Token t = ahead.next(); t.kind != '{'; t = ahead.next()) {
+      if (t.kind != 'w' || !old_declaration(t, ahead, all, gone)) return;
+      ends.push_back(t.from);
     }
-    if (to != npos && view(from, to).find('#') == npos) blank(from, to);
+    if (ends.empty() || view(from, ends.back()).find('#') != npos) return;
+    blank(open + 1, from);
+    for (const auto& [a, b] : gone) blank(a, b);
+    for (const auto end : ends) code_[end] = ',';
+    code_[ends.back()] = ')';
+    for (auto& p : all) {
+      if (p.first.empty()) p.first = "int";
+    }
+    instead_.old_heads.emplace(static_cast<std::uint32_t>(open), std::move(all));
   }
+
+  // One declaration of such parameters, from its first word `t` to its ";", which `t` is then. Each name in it is one of `all`.
+  bool old_declaration(Token& t, Tokens& in, Instead::Parameters& all, std::vector<std::pair<std::size_t, std::size_t>>& gone) const {
+    const auto begin = t.from;
+    std::size_t shared = npos, part = begin;  // where the type they share ends, and where this one begins
+    Token name;
+    std::string_view before;
+    Instead::Parameters::iterator of = all.end();
+    for (int depth = 0;; t = in.next()) {
+      if (t.kind == 0 || t.kind == '{' || t.kind == '}' || t.kind == '=' || t.kind == 'q' || (t.kind == ';' && depth > 0)) return false;
+      if (depth == 0 && (t.kind == ',' || t.kind == ';')) {
+        if (of == all.end() || part == name.from) return false;  // a name without a type
+        of->first = (part == begin ? std::string() : one_line(view(begin, shared)) + " ") + one_line(std::string(view(part, name.from)) + std::string(view(name.to, t.from)));
+        if (part != begin) {
+          const auto at = code_.find_first_not_of(" \t\r\n", part);
+          if (code_[at] == '(') gone.emplace_back(part - 1, t.from);
+          else gone.emplace_back(part, code_.find_first_not_of("* \t\r\n", part));
+        }
+        if (t.kind == ';') return true;
+        part = t.to;
+        of = all.end();
+      }
+      if (t.kind == '(' || t.kind == '[') ++depth;
+      if (t.kind == ')' || t.kind == ']') --depth;
+      const auto word = t.kind == 'w' ? view(t) : std::string_view();
+      if (t.kind == 'w' && of == all.end() && !kKeys.contains(before)) {
+        of = std::ranges::find_if(all, [&](const auto& p) { return p.second == word && p.first.empty(); });
+        name = t;
+      }
+      if (shared == npos && (t.kind == '*' || t.kind == '(' || of != all.end())) shared = t.from;
+      before = word;
+    }
+  }
+
+  static std::string one_line(std::string_view text) { return base::join(base::split_ws(text), " "); }
 
   // The constructor of the class it stands in, or Ring::Ring.
   [[nodiscard]] bool constructor(const Word& w) const {
@@ -509,7 +571,7 @@ class Heads {
 
   std::string& code_;
   Tokens in_;
-  BlockMacros& blocks_;
+  Instead& instead_;
   std::vector<Scope> scopes_;                 // from the outside to the inside
   std::vector<std::vector<Scope>> branches_;  // as they were at each #if
   std::vector<Word> words_;                   // the types and names of the declaration so far
@@ -694,23 +756,44 @@ void end_statements(std::string& code) {
   }
 }
 
-// int __cdecl f(int a);: the parser knows these words before the body of a function only, and nobody asks for them.
+// Is this T::*, n::T<int>::*?
+bool pointer_to_member(Tokens in) {
+  for (Token t = in.next(); t.kind == 'w'; t = in.next()) {
+    t = in.next();
+    if (t.kind == '<') {
+      for (int depth = 1; depth > 0; depth += t.kind == '<' ? 1 : t.kind == '>' ? -1 : 0) {
+        t = in.next();
+        if (t.kind == 0 || t.kind == ';' || t.kind == '{') return false;
+      }
+      t = in.next();
+    }
+    if (t.kind != 'q') return false;
+    const auto at = in.at();
+    if (in.next().kind == '*') return true;
+    in.go(at);
+  }
+  return false;
+}
+
+// int __cdecl f(int a);: the parser knows these words before the body of a function only, and nobody asks for them. Before a T::* it is the
+// word that tells it of a type.
 void blank_conventions(std::string& code) {
   static const WordSet kConventions = {"__cdecl", "__stdcall", "__fastcall", "__thiscall", "__vectorcall", "__clrcall", "__pascal"};
   if (std::ranges::none_of(kConventions, [&](std::string_view w) { return code.contains(w); })) return;
   Tokens in(code);
   for (Token t = in.next(); t.kind != 0; t = in.next()) {
-    if (t.kind == 'w' && kConventions.contains(std::string_view(code).substr(t.from, t.to - t.from))) code.replace(t.from, t.to - t.from, t.to - t.from, ' ');
+    if (t.kind != 'w' || !kConventions.contains(std::string_view(code).substr(t.from, t.to - t.from)) || pointer_to_member(in)) continue;
+    code.replace(t.from, t.to - t.from, t.to - t.from, ' ');
   }
 }
 
 }  // namespace
 
-void blank_declaration_macros(std::string& code, BlockMacros& blocks) {
+void blank_declaration_macros(std::string& code, Instead& instead) {
   blank_conventions(code);
   plain_tries(code);
   end_statements(code);
-  Heads(code, blocks).read();
+  Heads(code, instead).read();
 }
 
 }  // namespace kk::analysis

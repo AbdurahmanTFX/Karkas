@@ -56,7 +56,11 @@ void each_named(TSNode n, F&& f) {
 TSNode find_fn_declarator(TSNode n) {
   for (int depth = 0; depth < 8 && !ts_node_is_null(n); ++depth) {
     auto t = type_of(n);
-    if (t == "function_declarator") return n;
+    if (t == "function_declarator") {
+      const TSNode of = field(n, "declarator");  // int (*callback_of(int a))(int)
+      const TSNode inner = !ts_node_is_null(of) && type_of(of) == "parenthesized_declarator" ? find_fn_declarator(of) : TSNode{};
+      return ts_node_is_null(inner) ? n : inner;
+    }
     if (t == "pointer_declarator" || t == "reference_declarator" || t == "parenthesized_declarator" ||
         t == "attributed_declarator") {
       TSNode inner = field(n, "declarator");
@@ -73,33 +77,27 @@ TSNode find_fn_declarator(TSNode n) {
 
 // Name of a declarator: identifier, field_identifier, qualified name (last part).
 std::string declarator_name(TSNode d, std::string_view src, std::string* scope = nullptr) {
-  if (ts_node_is_null(d)) return {};
-  auto t = type_of(d);
-  if (t == "identifier" || t == "field_identifier" || t == "type_identifier" || t == "operator_name") {
-    return text_of(d, src);
-  }
-  if (t == "destructor_name") return "~" + text_of(d, src).substr(1);
-  if (t == "qualified_identifier") {
-    TSNode name = field(d, "name");
-    TSNode sc = field(d, "scope");
-    std::string inner;
-    auto n = declarator_name(name, src, &inner);
-    if (scope != nullptr) {
-      std::string outer =
-          ts_node_is_null(sc) ? (text_of(d, src).starts_with("::") ? std::string("::") : std::string()) : text_of(sc, src);
-      if (loses_operator(d)) outer.clear();
-      if (outer == "::") {
-        *scope = inner.empty() ? "::" : "::" + inner;
-      } else {
-        *scope = outer.empty() ? inner : (inner.empty() ? outer : outer + "::" + inner);
-      }
+  std::string before;  // a::b of a::b::c; "::" of ::c
+  while (!ts_node_is_null(d)) {
+    const auto t = type_of(d);
+    if (t == "qualified_identifier") {
+      const TSNode sc = field(d, "scope");
+      if (loses_operator(d)) before.clear();
+      else if (!ts_node_is_null(sc)) before += (before.empty() || before == "::" ? "" : "::") + text_of(sc, src);
+      else if (before.empty()) before = "::";
+      d = field(d, "name");
+    } else if (t == "template_function" || t == "template_method" || t == "template_type") {
+      // f<int>; x.f<int>; the name of a class template specialization, struct serialize<T, true> { ... }.
+      d = field(d, "name");
+    } else if (t == "dependent_name" && ts_node_named_child_count(d) > 0) {
+      d = ts_node_named_child(d, 0);  // x.template f<int>
+    } else {
+      if (scope != nullptr) *scope = std::move(before);
+      if (t == "destructor_name") return "~" + text_of(d, src).substr(1);
+      const bool known = t == "identifier" || t == "field_identifier" || t == "type_identifier" || t == "operator_name";
+      return known ? text_of(d, src) : std::string();
     }
-    return n;
   }
-  // template_function: f<int>; template_method: x.f<int>; template_type: the name of a class template specialization,
-  // struct serialize<T, true> { ... }.
-  if (t == "template_function" || t == "template_method" || t == "template_type") return declarator_name(field(d, "name"), src, scope);
-  if (t == "dependent_name" && ts_node_named_child_count(d) > 0) return declarator_name(ts_node_named_child(d, 0), src, scope);  // x.template f<int>
   return {};
 }
 
@@ -143,7 +141,8 @@ std::vector<std::pair<std::string, std::string>> params_of(TSNode plist, std::st
     std::string name;
     TSNode d = field(p, "declarator");
     for (int i = 0; i < 6 && !ts_node_is_null(d); ++i) {
-      if (type_of(d) == "identifier") {
+      if (const TSNode member = member_pointer(d); !ts_node_is_null(member)) d = member;
+      if (type_of(d) == "identifier" || type_of(d) == "type_identifier") {
         name = text_of(d, src);
         auto off = ts_node_start_byte(d) - ts_node_start_byte(p);
         if (off < full.size()) full.erase(off, name.size());
@@ -153,28 +152,54 @@ std::vector<std::pair<std::string, std::string>> params_of(TSNode plist, std::st
       if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
       d = inner;
     }
+    if (full.contains("  ")) full = base::join(base::split_ws(full), " ");  // where a __cdecl stood
     out.emplace_back(std::string(base::trim(full)), name);
   });
   if (out.size() == 1 && out[0].first == "void" && out[0].second.empty()) out.clear();
   return out;
 }
 
-std::string local_var_name(TSNode d, std::string_view src, bool parameter) {
-  for (int depth = 0; depth < 8 && !ts_node_is_null(d); ++depth) {
-    auto t = type_of(d);
-    if (t == "identifier") return text_of(d, src);
+// What a declarator declares: a variable, those of auto [a, b]; nothing where it is a function, unless a parameter is one.
+std::vector<std::string> local_names(TSNode d, std::string_view src, bool parameter) {
+  bool pointer = false;  // int (*callback)(int), but int (f)(int)
+  TSNode function{};
+  for (int depth = 0; depth < 16 && !ts_node_is_null(d); ++depth) {
+    const auto t = type_of(d);
+    if (const TSNode p = member_pointer(d); !ts_node_is_null(p)) return {text_of(p, src)};
+    if (t == "identifier") {
+      if (!ts_node_is_null(function) && !parameter && !pointer) return {};
+      return {text_of(d, src)};
+    }
+    if (t == "structured_binding_declarator") {
+      std::vector<std::string> out;
+      each_named(d, [&](TSNode c) { out.push_back(text_of(c, src)); });
+      return out;
+    }
+    if (t == "function_declarator") function = d, pointer = false;
+    if (t == "pointer_declarator" || t == "reference_declarator") pointer = true;
     TSNode inner = field(d, "declarator");
-    if (t == "function_declarator" && !parameter && type_of(inner) != "parenthesized_declarator") return {};  // int f(int); but int (*callback)(int)
     if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
     d = inner;
   }
   return {};
 }
 
+// Has it parameters of its own?
+bool has_parameters(TSNode d) {
+  for (int depth = 0; depth < 16 && !ts_node_is_null(d); ++depth) {
+    if (type_of(d) == "function_declarator") return true;
+    TSNode inner = field(d, "declarator");
+    if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
+    d = inner;
+  }
+  return false;
+}
+
 struct Walker {
   std::string_view src;
   bool api = false;
-  const BlockMacros* blocks = nullptr;
+  const Instead* instead = nullptr;
+  int deep_ = 0;
   FileFacts facts;
   std::vector<std::string> ns;      // namespace / class scope stack
   std::vector<std::string> access;  // per scope: "" for namespaces, current access in classes
@@ -197,13 +222,19 @@ struct Walker {
       if (!parts.empty() && name == parts.back()) return;
     }
     TSNode plist = field(fn, "parameters");
-    auto params = ts_node_is_null(plist) ? std::vector<std::pair<std::string, std::string>>{} : params_of(plist, src);
+    const auto* old = instead->old_head(plist);
+    const auto params = old != nullptr ? *old : ts_node_is_null(plist) ? Instead::Parameters{} : params_of(plist, src);
     bool pure = false;
     TSNode def = field(decl, "default_value");
     if (!ts_node_is_null(def) && base::trim(text_of(def, src)) == "0") pure = true;
     // Return type: declaration text up to the function declarator.
     auto pre_len = ts_node_start_byte(fn) - ts_node_start_byte(decl);
     std::string ret = strip_specifiers(text_of(decl, src).substr(0, pre_len));
+    if (ret.ends_with('*') && ret.contains('(')) {  // it gives back a pointer to a function: what stands behind it is of its type
+      TSNode of = ts_node_parent(fn);
+      while (!ts_node_is_null(of) && type_of(of) != "function_declarator" && !ts_node_eq(of, decl)) of = ts_node_parent(of);
+      if (!ts_node_is_null(of) && type_of(of) == "function_declarator") ret += src.substr(ts_node_end_byte(fn), ts_node_end_byte(of) - ts_node_end_byte(fn));
+    }
     // Qualifiers after the parameter list.
     std::string after;
     if (!ts_node_is_null(plist)) after = std::string(std::string_view(src).substr(ts_node_end_byte(plist), ts_node_end_byte(fn) - ts_node_end_byte(plist)));
@@ -236,7 +267,7 @@ struct Walker {
       const auto [n, names, what] = std::move(open.back());
       open.pop_back();
       if (what != Step::looked_at) {
-        if (auto v = local_var_name(n, src, what == Step::parameter); !v.empty()) names->insert(std::move(v));
+        for (auto& v : local_names(n, src, what == Step::parameter)) names->insert(std::move(v));
         continue;
       }
       next.clear();
@@ -256,7 +287,7 @@ struct Walker {
         look(field(n, "right"), names);
         declare(field(n, "left"));
       } else if (t == "init_declarator") {
-        look(field(n, "declarator"), inside());  // int a[f()] = ...
+        if (const TSNode d = field(n, "declarator"); !ts_node_is_null(d)) look(d, has_parameters(d) ? inside() : names);  // int a[f()] = ...
         look(field(n, "value"), names);
         declare(field(n, "declarator"));
       } else if (t == "parameter_declaration" || t == "optional_parameter_declaration" || t == "variadic_parameter_declaration") {
@@ -276,6 +307,9 @@ struct Walker {
         if (TSNode d = field(n, "declarator"); !ts_node_is_null(d)) next.push_back({d, sub, Step::declared});
         look(field(n, "body"), sub);
       } else {
+        if (const auto* old = t == "parameter_list" ? instead->old_head(n) : nullptr; old != nullptr) {
+          for (const auto& p : *old) names->insert(p.second);
+        }
         if (t == "call_expression") call(n, *names);
         each_named(n, [&](TSNode c) { look(c, names); });
       }
@@ -310,6 +344,8 @@ struct Walker {
   }
 
   void walk(TSNode n, bool in_class) {
+    if (deep_ == kDeepest) return;
+    const Deeper deeper(deep_);
     auto t = type_of(n);
     if (t == "preproc_include") {
       TSNode p = field(n, "path");
@@ -344,7 +380,7 @@ struct Walker {
       } else if (!ts_node_is_null(body)) {
         calls_of(body);
       }
-      if (!ts_node_is_null(body)) calls_of(n, {name, body});  // what its bases are
+      if (!ts_node_is_null(body)) calls_of(n, {body});  // what its bases are, and what a template is given
       return;
     }
     if (t == "access_specifier") {
@@ -368,6 +404,7 @@ struct Walker {
       // typedef struct {...} X;
       TSNode ty = field(n, "type");
       if (!ts_node_is_null(ty)) walk(ty, in_class);
+      calls_of(n, {type_with_body(n)});
       return;
     }
     if (t == "field_declaration" || t == "declaration") {
@@ -390,7 +427,7 @@ struct Walker {
       const TSNode type = type_with_body(n);
       if (!ts_node_is_null(type)) walk(type, in_class);
       TSNode fn = find_fn_declarator(field(n, "declarator"));
-      if (!ts_node_is_null(fn) && !blocks->contains(declarator_name(field(fn, "declarator"), src))) function_like(n, fn, in_class, true);
+      if (!ts_node_is_null(fn) && !instead->blocks.contains(declarator_name(field(fn, "declarator"), src))) function_like(n, fn, in_class, true);
       calls_of(n, {type});  // its parameters are known in its body, and in what a constructor begins with
       return;
     }
@@ -400,7 +437,7 @@ struct Walker {
       each_named(n, [&](TSNode c) { walk(c, in_class); });
       return;
     }
-    if (t.ends_with("_statement") || t == "static_assert_declaration" || t == "template_parameter_list") calls_of(n);  // a macro of the file, or a body the parser did not follow
+    if (t.ends_with("_statement") || t == "static_assert_declaration" || t == "template_parameter_list" || t == "requires_clause" || t == "concept_definition") calls_of(n);  // a macro of the file, or a body the parser did not follow
   }
 };
 
@@ -504,17 +541,24 @@ void each_child(TSNode n, const auto& fn) {
   ts_tree_cursor_delete(&at);
 }
 
-void broken_lines(TSNode n, std::vector<std::pair<int, int>>& out) {
-  if (!ts_node_has_error(n)) return;
-  if (ts_node_is_missing(n) || type_of(n) == "ERROR") out.emplace_back(line_of(n), static_cast<int>(ts_node_end_point(n).row) + 1);
-  each_child(n, [&](TSNode c) { broken_lines(c, out); });
+void broken_lines(TSNode root, std::vector<std::pair<int, int>>& out) {
+  std::vector<TSNode> open{root}, next;
+  while (!open.empty()) {
+    const TSNode n = open.back();
+    open.pop_back();
+    if (!ts_node_has_error(n)) continue;
+    if (ts_node_is_missing(n) || type_of(n) == "ERROR") out.emplace_back(line_of(n), static_cast<int>(ts_node_end_point(n).row) + 1);
+    next.clear();
+    each_child(n, [&](TSNode c) { next.push_back(c); });
+    std::ranges::move(std::views::reverse(next), std::back_inserter(open));
+  }
 }
 
 // One text, read as a whole or in pieces: where the parser loses its way in one of them it finds it again in the next.
 class Reading {
  public:
   Reading(std::string text, bool api) : text_(std::move(text)), api_(api), parser_(ts_parser_new()) {
-    blank_declaration_macros(text_, blocks_);
+    blank_declaration_macros(text_, instead_);
     ts_parser_set_language(parser_, tree_sitter_cpp());
   }
   ~Reading() { ts_parser_delete(parser_); }
@@ -547,11 +591,11 @@ class Reading {
     Walker w;
     w.src = text_;
     w.api = api_;
-    w.blocks = &blocks_;
+    w.instead = &instead_;
     const TSNode root = ts_tree_root_node(tree);
     broken_lines(root, out.broken);
     w.walk(root, false);
-    cpp_definitions(root, text_, blocks_, w.facts, out.bytes);
+    cpp_definitions(root, text_, instead_, w.facts, out.bytes);
     out.facts = std::move(w.facts);
     ts_tree_delete(tree);
     return out;
@@ -587,7 +631,7 @@ class Reading {
   }
 
   std::string text_;
-  BlockMacros blocks_;
+  Instead instead_;
   bool api_;
   TSParser* parser_;
   std::vector<std::size_t> lines_;  // where each begins
@@ -715,9 +759,9 @@ FileFacts facts_of(const std::string& content, bool api) {
 
 }  // namespace
 
-FileFacts analyze_cpp(std::string_view text, bool api) {
+FileFacts analyze_cpp(std::string_view text, bool api, std::string_view file) {
   auto content = plain_macros(text);
-  const CNames names(content);
+  const CNames names(content, file);
   return names.restored(facts_of(content, api));
 }
 

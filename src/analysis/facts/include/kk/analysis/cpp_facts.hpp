@@ -7,7 +7,8 @@
 
 namespace kk::analysis {
 
-// `api`: the file is the contract of its block; what it declares is exported.
-FileFacts analyze_cpp(std::string_view content, bool api);
+// `api`: the file is the contract of its block; what it declares is exported. `file`: its name, which says whether it is C or C++;
+// a header, or one without a name, is asked by what it holds.
+FileFacts analyze_cpp(std::string_view content, bool api, std::string_view file = {});
 
 }  // namespace kk::analysis
