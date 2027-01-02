@@ -1203,6 +1203,8 @@ void Worker::loop() {
     m->settled = reading->asked == asked;
     show_project(*m, *reading);
     profile.mark("project");
+    show_change(*m, reading);  // a new block needs a place in the level
+    profile.mark("change");
     if (m->snap) lay_out(*m, store, *engine);
     profile.mark("level");
     show_files(*m, root_);
@@ -1215,8 +1217,6 @@ void Worker::loop() {
     reader.describe(req.agent_view ? req.selected : std::string());
     if (req.agent_view && known.seen_block == req.selected) m->view_text = known.seen_text;
     show_mentions(*m, reading);
-    show_change(*m, reading);
-    profile.mark("change");
     active_ = models::active_runs(root_);
     m->active = active_;
     std::erase_if(m->active, [](const models::ActiveRun& r) { return r.role == "assistant"; });  // it talks in the chat, it is none of those at work

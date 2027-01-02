@@ -29,6 +29,7 @@
 #include "kk/gui/i18n.hpp"
 #include "kk/gui/icons.hpp"
 #include "kk/gui/marks.hpp"
+#include "kk/gui/metrics.hpp"
 #include "kk/gui/note_book.hpp"
 #include "kk/gui/settings.hpp"
 #include "kk/gui/sketch_layer.hpp"
@@ -81,15 +82,22 @@ void place_ghosts(Frame& f, Dropping& dropping) {
   float y = top;
   for (const auto& g : f.m.ghost.blocks) {
     // Shown at this level when its parent is the level or a group opened in place.
+    if (const auto in = std::ranges::find(f.m.nested, g.id, &layout::Box::id); in != f.m.nested.end()) {  // its place is kept free
+      if (in->group) continue;  // a frame around its blocks
+      f.ghost.blocks.push_back(&g);
+      const ImVec2 at(static_cast<float>(in->x), static_cast<float>(in->y));
+      f.places["ghost:" + g.id] = {at, ImVec2(at.x + static_cast<float>(in->w), at.y + static_cast<float>(in->h))};
+      continue;
+    }
     const std::string parent = project::parent_id(g.id);
     const auto& open = f.m.req.expanded;
     if (parent != f.scope && !f.m.req.all_levels && std::find(open.begin(), open.end(), parent) == open.end()) continue;
     f.ghost.blocks.push_back(&g);
-    const float h = 70.0f + 18.0f * static_cast<float>(g.ports.size());
-    Box box{ImVec2(right + 90, y), ImVec2(right + 90 + 220, y + h)};
+    const auto [w, h] = ghost_size(g.ports.size());
+    Box box{ImVec2(right + 90, y), ImVec2(right + 90 + static_cast<float>(w), y + static_cast<float>(h))};
     dropping.place(f, g.id, &box);
     f.places["ghost:" + g.id] = box;
-    y += h + 30;
+    y += static_cast<float>(h) + 30;
   }
 }
 
@@ -199,10 +207,10 @@ void Canvas::Impl::draw_schema(Frame& f) {
   layout_.place_blocks(f.m);
   dropping_.settle(f);
   draw_dot_grid(min_, max_);
-  draw_group_frames(f, s_, hover_unit_);
-  profile_.mark(P::kFrames);
   measure(f);
   profile_.mark(P::kPlan);
+  draw_group_frames(f, s_, hover_unit_);
+  profile_.mark(P::kFrames);
   cards_.draw(f);
   s_.shown.layout = f.m.layout_key;
   profile_.mark(P::kBlocks);

@@ -203,6 +203,7 @@ void Ui::draw_without_model(const std::string& message) {
 // place, and select its first block; once per choice, so the user can look around after.
 void Ui::show_chosen_change(const Model& m) {
   const auto& chosen = s_.req.change;
+  s_.req.over = s_.lit.ghost;
   if (chosen.empty()) s_.lit.ghost_shown.clear();
   const auto& g = m.ghost;
   if (!s_.lit.ghost || chosen.empty() || g.id != chosen || s_.lit.ghost_shown == chosen || m.req.change != chosen) return;

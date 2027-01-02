@@ -137,6 +137,7 @@ struct Request {
   std::string open_file;  // relative to the project root
   std::string ticket;     // selected ticket
   std::string change;     // selected change
+  bool over = true;       // it is drawn over the schema
   bool all_levels = false;
   bool show_use = false;
   bool shop = false;  // its page is open
