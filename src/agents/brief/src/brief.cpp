@@ -356,11 +356,15 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
     if (!outside.empty()) {
       out += "Outside this block — justify or undo:\n" + list_lines(outside, 12);
     }
-    std::vector<std::string> args = {"diff", "HEAD", "--"};
+    std::vector<std::string> args = {"diff", "--no-color", "--no-ext-diff", "HEAD", "--"};
     for (const auto& f : files) args.push_back(f);
     if (files.empty() && !b->external()) args.push_back(b->dir);
-    auto diff = git(root, args);
-    if (const auto from = diff.find("\ndiff --"); !diff.starts_with("diff --") && from != std::string::npos) diff.erase(0, from + 1);
+    bool answered = false;
+    auto diff = git(root, args, &answered);
+    if (answered && !diff.starts_with("diff --")) {  // what it says to the person, and the diff if there is one
+      const auto from = diff.find("\ndiff --");
+      diff = from == std::string::npos ? std::string() : diff.substr(from + 1);
+    }
     auto lines = base::split(diff, '\n');
     if (!diff.empty()) {
       const std::size_t max = 200;

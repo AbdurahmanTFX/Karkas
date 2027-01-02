@@ -126,6 +126,10 @@ TEST_CASE("review: a file of the block is its own whatever letters its name has 
   CHECK(base::contains(*told, "Outside this block — justify or undo:\n  blocks/mix/impl/чужой файл.cpp\n"));
   CHECK_FALSE(base::contains(*told, "cannot exec"));
   CHECK(base::contains(*told, "Diff of the block's files:\ndiff --git a/"));
+  const auto still = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.gain");  // nothing changed in it
+  REQUIRE(still);
+  CHECK_FALSE(base::contains(*still, "Diff of"));
+  CHECK_FALSE(base::contains(*still, "cannot exec"));
   // And where it gives no answer that is said.
   git(rig.p.path(), {"config", "status.renames", "bogus"});
   const auto none = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
