@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 
 #ifdef _WIN32
 // The tests set variables with POSIX setenv/unsetenv; the Windows runtime has _putenv_s (docs/adr/0046).
@@ -59,6 +61,29 @@ class Env {
  private:
   const char* name_;
   std::optional<std::string> before_;
+};
+
+// A folder nobody may look into for as long as this lives. `works`: not for root, who may always, and not on Windows.
+class ClosedFolder {
+ public:
+  explicit ClosedFolder(fs::path dir) : dir_(std::move(dir)) {
+    fs::create_directories(dir_);
+    fs::permissions(dir_, fs::perms::none);
+  }
+  ~ClosedFolder() {
+    std::error_code ec;
+    fs::permissions(dir_, fs::perms::owner_all, ec);
+  }
+  ClosedFolder(const ClosedFolder&) = delete;
+  ClosedFolder& operator=(const ClosedFolder&) = delete;
+  [[nodiscard]] bool works() const {
+    std::error_code ec;
+    (void)fs::exists(dir_ / "x", ec);
+    return static_cast<bool>(ec);
+  }
+
+ private:
+  fs::path dir_;
 };
 
 // Copies a fixture into a fresh temp dir and returns it.

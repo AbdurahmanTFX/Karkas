@@ -67,7 +67,7 @@ bool is_test_source(const fs::path& p) {
 Result<fs::path> find_project_root(const fs::path& start) {
   auto p = base::normalize(start);
   while (true) {
-    if (fs::exists(p / "project.ksl")) return p;
+    if (std::error_code ec; fs::exists(p / "project.ksl", ec)) return p;
     if (!p.has_parent_path() || p.parent_path() == p) break;
     p = p.parent_path();
   }

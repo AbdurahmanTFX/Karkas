@@ -336,10 +336,20 @@ void walk(Schema& s, const std::filesystem::path& dir, const std::string& prefix
     if (skip_dir(name, s.project.dirs) || is_build_dir(sub)) continue;
     auto card = sub / "block.ksl";
     std::string rel_dir = base::rel_str(s.root, sub);
-    if (!std::filesystem::exists(card)) {
-      if (std::filesystem::exists(sub / "project.ksl")) continue;  // another project (fixtures)
+    std::error_code ec;
+    const auto closed = [&](const std::filesystem::path& folder) {
+      if (!ec) return false;
+      const auto where = base::rel_str(s.root, folder);
+      s.issues.push_back(Issue{"io", 'W', "", fmt::format("folder '{}' cannot be read: {}", where, ec.message()), SourceLoc{where, 0, 0}});
+      return true;
+    };
+    if (!std::filesystem::exists(card, ec)) {
+      if (closed(sub)) continue;
+      if (std::filesystem::exists(sub / "project.ksl", ec)) continue;  // another project (fixtures)
       for (const auto& inner : sorted_subdirs(sub)) {
-        if (std::filesystem::exists(inner / "block.ksl")) {
+        const bool has_card = std::filesystem::exists(inner / "block.ksl", ec);
+        if (closed(inner)) continue;
+        if (has_card) {
           s.issues.push_back(Issue{"E01", 'E', "",
                                    fmt::format("folder '{}' holds blocks but has no block.ksl", rel_dir),
                                    SourceLoc{rel_dir, 0, 0}});
@@ -399,14 +409,15 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
   auto project = parse_project_text(*text, "project.ksl");
   if (!project) return std::unexpected(project.error());
   s.project = std::move(*project);
-  if (const auto wfile = s.root / kWordsFile; std::filesystem::exists(wfile)) {
+  std::error_code ec;
+  if (const auto wfile = s.root / kWordsFile; std::filesystem::exists(wfile, ec)) {
     const auto words = base::read_file(wfile);
     auto d = words ? parse_words(*words, kWordsFile) : Result<Dictionary>(std::unexpected(words.error()));
     if (d) s.words = Words(std::move(*d));
     else s.issues.push_back(Issue{d.error().code, 'E', "", d.error().message, d.error().loc.file.empty() ? SourceLoc{std::string(kWordsFile), 1, 1} : d.error().loc});
   }
   auto broot = s.blocks_root();
-  if (std::filesystem::is_directory(broot)) walk(s, broot, "", 1);
+  if (std::filesystem::is_directory(broot, ec)) walk(s, broot, "", 1);
   std::sort(s.blocks.begin(), s.blocks.end(), [](const Block& a, const Block& b) { return a.id < b.id; });
   for (auto& b : s.blocks) {
     if (b.parent.empty()) continue;
@@ -422,7 +433,6 @@ Result<Schema> load_schema(const std::filesystem::path& root_in) {
     MediaFinder media(s.root);
     for (auto& b : s.blocks) {
       if (b.kind == BlockKind::Leaf && !b.external()) {
-        std::error_code ec;
         b.note_txt = !std::filesystem::exists(s.root / b.dir / std::string(kNoteFileName), ec) &&
                      std::filesystem::exists(s.root / b.dir / std::string(kOldNoteFileName), ec);
       }

@@ -80,6 +80,22 @@ TEST_CASE("validate: E01 folder with blocks but without block.ksl") {
   CHECK(e[0].message == "folder 'blocks/dsp' holds blocks but has no block.ksl");
 }
 
+TEST_CASE("validate: a folder among the blocks that cannot be read is said, the others are there (T-0043)") {
+  kk::test::TempDir d{"closed"};
+  kk::test::write(d / "project.ksl", "@project t\n");
+  kk::test::write(d / "blocks/app/block.ksl", "@block app\npurpose p\nkind entry\n");
+  const kk::test::ClosedFolder closed(d / "blocks/dsp"), inner(d / "blocks/group/inner");
+  auto s = project::load_schema(d.path());
+  REQUIRE(s);
+  CHECK(s->find("app") != nullptr);
+  if (!closed.works()) return;
+  auto e = with_code(project::check_schema(*s), "io");
+  REQUIRE(e.size() == 2);
+  CHECK(e[0].severity == 'W');
+  CHECK(e[0].message.starts_with("folder 'blocks/dsp' cannot be read: "));
+  CHECK(e[1].message.starts_with("folder 'blocks/group/inner' cannot be read: "));
+}
+
 TEST_CASE("validate: E02 missing purpose or kind") {
   Proj p({{"a", "kind leaf\ninv x\n"}, {"b", "purpose p\n"}});
   auto e = with_code(p.issues(), "E02");

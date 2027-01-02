@@ -68,6 +68,8 @@ int main(int argc, char** argv) {
     cli.parse(argc, argv);
   } catch (const CLI::ParseError& e) {
     return cli.exit(e);
+  } catch (const std::filesystem::filesystem_error& e) {  // a folder or a file nobody thought of
+    die(e.what());
   }
   if (cli.get_subcommands().empty()) {
     std::cout << cli.help();

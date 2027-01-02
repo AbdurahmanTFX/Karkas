@@ -226,6 +226,8 @@ TEST_CASE("drift D06: orphan code files") {
   REQUIRE(d.size() == 2);
   CHECK(d[0].loc.file == "blocks/stream/ring/scratch.cpp");
   CHECK(d[1].loc.file == "src/orphan.cpp");
+  const test::ClosedFolder closed(p / "data");  // it ended the program (T-0043)
+  CHECK(p.with("D06").size() == 2);
 }
 
 TEST_CASE("drift D08: leaf without contract tests") {

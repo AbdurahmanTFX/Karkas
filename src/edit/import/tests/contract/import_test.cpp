@@ -120,6 +120,7 @@ TEST_CASE("import: modules called builder or build_steps are cards like any othe
               "namespace lv {\nint Open() { return BuildTable(1) + Steps(); }\n}\n");
   test::write(d / "main.cc", "#include \"db/db_impl.h\"\nint main() { return lv::Open(); }\n");
   test::write(d / "build-release/CMakeFiles/gen.cc", "int generated() { return 0; }\n");
+  const test::ClosedFolder closed(d / "data");  // it ended the program (T-0043)
   auto plan = edit::plan_import(d.path(), {.whole = true});
   REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
   REQUIRE(find(*plan, "db.builder") != nullptr);

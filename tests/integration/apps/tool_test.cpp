@@ -485,3 +485,14 @@ TEST_CASE("tool: a project with uncut code tells the AI how to work in it, anoth
   CHECK_MESSAGE(base::contains(said[1], "\"kk_cut\""), "the tool is offered");
   CHECK_MESSAGE(base::contains(said[2], "lib/"), said[2]);
 }
+
+// A folder nobody may read: where no block looked for it, the program says so instead of falling (T-0043).
+TEST_CASE("the program says which folder it cannot read") {
+  const Game g;
+  const ClosedFolder own{g.root / ".karkas"};
+  if (!own.works()) return;  // for root every folder is open
+  g.karkas("check", 1);
+  const auto said = read(g.t / "err");
+  CHECK_MESSAGE(said.starts_with("karkas: "), said);
+  CHECK_MESSAGE(base::contains(said, ".karkas"), said);
+}

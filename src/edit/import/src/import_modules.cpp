@@ -82,7 +82,7 @@ std::vector<fs::path> Import::code_files() {
   std::set<std::string> claimed;
   for (const auto& f : analysis::collect_code_files(schema)) claimed.insert(f.path);
   std::string blocks_rel = schema.blocks_root() == root ? "" : base::rel_str(root, schema.blocks_root());
-  std::error_code ec;
+  std::error_code ec, failed;
   std::vector<fs::path> paths;
   for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
        it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -97,7 +97,7 @@ std::vector<fs::path> Import::code_files() {
         return rel == x || rel.starts_with(x + "/");
       });
       bool skip = name.starts_with(".") || project::is_build_dir(p) || rel == "cmake" || rel == blocks_rel ||
-                  fs::exists(p / "project.ksl") || user_excluded;
+                  fs::exists(p / "project.ksl", failed) || user_excluded;
       if (!skip && project::is_foreign_dir(name)) {
         skip = true;
         bool has_code = false;

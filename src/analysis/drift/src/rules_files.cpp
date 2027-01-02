@@ -95,7 +95,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
     }
   }
   if (std::ranges::any_of(m.schema.blocks, [](const project::Block& b) { return b.box == project::Box::Open; })) return;  // nobody has sorted this project's files yet
-  std::error_code ec;
+  std::error_code ec, failed;  // failed: a folder nobody may look into, nothing is known of it
   auto root = m.schema.root;
   // An imported project: what import leaves out on purpose (test folders, test programs, vendored code)
   // is no orphan (docs/adr/0048).
@@ -108,7 +108,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
     if (it->is_directory(ec)) {
       auto rel = base::rel_str(root, p);
       // A project of its own, or a node of the shop: code for other projects (docs/adr/0096).
-      bool other_project = p != root && (fs::exists(p / "project.ksl") || fs::exists(p / "node.ksl"));
+      bool other_project = p != root && (fs::exists(p / "project.ksl", failed) || fs::exists(p / "node.ksl", failed));
       // tests/integration holds the tests of groups, tests/support the helpers the tests of several blocks share.
       if (name.starts_with(".") || project::is_build_dir(p) || name == "_deps" || name == "third_party" ||
           name == "external" || name == "node_modules" || rel == "cmake" || rel == "tests/integration" ||
@@ -134,7 +134,7 @@ void orphans(CodeMap& m, CheckOutput& out) {
 
 void generated_build(CodeMap& m, CheckOutput& out) {
   auto cm = m.schema.root / "CMakeLists.txt";
-  if (fs::exists(cm)) {
+  if (std::error_code ec; fs::exists(cm, ec)) {
     auto text = base::read_file(cm);
     if (text) {
       auto h = cmake_hashes(*text);

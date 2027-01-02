@@ -178,8 +178,9 @@ std::string defined_in(const std::vector<std::string>& lines) {
 ToolOutcome LeafToolHost::read_file(const nlohmann::json& in) {
   auto p = sb_.resolve_read(base::json_text(in, "path"));
   if (!p) return err(p.error().message);
-  if (fs::is_directory(*p)) return err("this is a folder; use list_dir");
-  if (std::error_code ec; !fs::exists(*p, ec)) return err(missing(sb_, *p, "file", base::json_text(in, "path")));
+  std::error_code ec;
+  if (fs::is_directory(*p, ec)) return err("this is a folder; use list_dir");
+  if (!fs::exists(*p, ec)) return err(missing(sb_, *p, "file", base::json_text(in, "path")));
   auto text = base::read_file(*p);
   if (!text) return err("cannot read " + base::json_text(in, "path"));
   reads_.push_back(sb_.display(*p));
