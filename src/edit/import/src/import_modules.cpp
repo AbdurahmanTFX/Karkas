@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fmt/format.h>
 #include <map>
+#include <memory>
 #include <regex>
 #include <set>
 #include <string>
@@ -18,6 +19,7 @@
 #include "kk/analysis/code_files.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/project_files.hpp"
@@ -134,18 +136,27 @@ std::vector<fs::path> Import::code_files() {
 
 void Import::read_files() {
   analysis::CodeAnalyzer analyzer;
+  std::vector<std::pair<fs::path, std::string>> texts;
+  std::vector<analysis::Source> sources;
   for (const auto& p : code_files()) {
     auto text = base::read_file(p);
     if (!text) continue;
+    if (const auto* lang = project::language_of(p); lang != nullptr && lang->id == "cpp") sources.push_back({base::rel_str(root, p), analysis::includes_in(*text)});
+    texts.emplace_back(p, std::move(*text));
+  }
+  auto built = analysis::files_as_built(root, project::load_config(root).value_or(project::Config{}), sources);
+  for (auto& [p, text] : texts) {
     SourceFile f;
     f.path = base::rel_str(root, p);
     f.header = project::is_interface_file(p);
     const auto* lang = project::language_of(p);
     f.split = lang == nullptr || lang->split_interface;
-    f.text = std::move(*text);
+    f.text = std::move(text);
+    if (const auto it = built.find(f.path); it != built.end()) f.build = std::make_shared<const analysis::FileBuild>(std::move(it->second));
     analysis::CodeFile cf;
     cf.path = f.path;
     cf.role = f.header ? "api" : "impl";
+    cf.build = f.build;
     f.facts = analyzer.analyze(cf, f.text);
     files.push_back(std::move(f));
   }

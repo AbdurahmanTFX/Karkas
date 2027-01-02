@@ -587,3 +587,40 @@ TEST_CASE("drift: the folders of a block are named as the project calls them (T-
   const auto usual = test::usual_folders(said);
   CHECK_MESSAGE(usual.empty(), usual);
 }
+
+// A project of three blocks: `pump` includes "conf.hpp", and two blocks have a file of that name (docs/adr/0133).
+TEST_CASE("drift: which file an include means is what the project's build finds") {
+  test::TempDir d{"built"};
+  test::write(d / "project.ksl", "@project built\nlang cpp\n");
+  for (const char* id : {"pump", "one", "two"}) test::write(d / ("blocks/" + std::string(id) + "/block.ksl"), "@block " + std::string(id) + "\nkind leaf\npurpose does " + id + "\n" + (std::string(id) == "pump" ? "use one\n" : ""));
+  test::write(d / "blocks/one/api/conf.hpp", "#pragma once\nint one();\n");
+  test::write(d / "blocks/two/api/conf.hpp", "#pragma once\nint two();\n");
+  test::write(d / "blocks/pump/impl/pump.cpp", "#include \"conf.hpp\"\nint pump() { return 1; }\n");
+  const auto d02 = [&] {
+    auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& i : analysis::check_drift(*s)) {
+      if (i.code == "D02") out += i.str() + "\n";
+    }
+    return out;
+  };
+  const auto built = [&](const std::string& folders) {
+    test::write(d / "build/compile_commands.json",
+                "[{\"directory\": \"" + d.path().generic_string() + "\", \"file\": \"blocks/pump/impl/pump.cpp\", \"command\": \"c++ " + folders + " -c blocks/pump/impl/pump.cpp\"}]");
+  };
+  CHECK(d02().empty());  // it may be the one that is linked
+  built("-Iblocks/two/api -Iblocks/one/api");
+  CHECK(d02() == "blocks/pump/impl/pump.cpp:1: E D02 pump: includes two api without link\n");
+  built("-Iblocks/one/api -Iblocks/two/api");
+  CHECK(d02().empty());
+  // Neither of them: a file the build makes is found first.
+  test::write(d / "build/gen/conf.hpp", "#pragma once\n");
+  built("-Ibuild/gen -Iblocks/two/api");
+  CHECK(d02().empty());
+  // A list that is broken, or of another place, is none.
+  for (const char* text : {"[{", "{}", "[{\"directory\": 1, \"file\": 2, \"command\": 3}]", "[{\"directory\": \"/gone\", \"file\": \"/gone/a.cpp\", \"command\": \"c++ -c a.cpp\"}]"}) {
+    test::write(d / "build/compile_commands.json", text);
+    CHECK(d02().empty());
+  }
+}

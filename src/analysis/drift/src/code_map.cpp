@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/lexical.hpp"
 #include "kk/base/text.hpp"
 #include "kk/project/handed.hpp"
@@ -107,6 +108,15 @@ CodeMap::Target CodeMap::target_of(const std::string& path, const std::string& r
 
 std::vector<CodeMap::Target> CodeMap::included(const CodeFile& from, const std::string& inc, bool system) const {
   std::vector<Target> cands;
+  // The build knows where it looks (docs/adr/0133). Nothing: it finds another file, one that is not the project's.
+  if (from.build) {
+    if (const auto it = from.build->includes.find(system ? "<" + inc + ">" : "\"" + inc + "\""); it != from.build->includes.end()) {
+      for (const auto& path : it->second) {
+        if (const auto* f = file(path); f != nullptr) cands.push_back({f->block, f->role, path});
+      }
+      return cands;
+    }
+  }
   auto rel = (fs::path(from.path).parent_path() / inc).lexically_normal().generic_string();
   if (known.contains(rel)) {
     const auto* f = file(rel);

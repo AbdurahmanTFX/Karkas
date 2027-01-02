@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/watch.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/state.hpp"
@@ -336,6 +337,50 @@ TEST_CASE("index: two files with the same text and other names are read each by 
   REQUIRE(s.step());
   CHECK(s.text(0) == "impl.cc");
   CHECK(idx->cached_facts(analysis::collect_code_files(*idx->schema()), &reader).facts.at(ring + "api/same.h").symbols.at(0).name == "api.h");
+}
+
+// Its language comes from the build, which may change while the file does not (docs/adr/0133).
+TEST_CASE("index: a file is read again when the build says something else of it, and only then") {
+  struct Langs : analysis::ICodeAnalyzer {
+    std::vector<std::string> read;
+    analysis::FileFacts analyze(const analysis::CodeFile& f, std::string_view) override {
+      read.push_back(f.path);
+      analysis::FileFacts out;
+      out.symbols.push_back({"lang_" + (f.build ? f.build->lang : ""), "var", 1});
+      return out;
+    }
+    analysis::CheckOutput check(const project::Schema&, const analysis::IndexFacts&) override { return {}; }
+  };
+  test::FixtureCopy p("wavkit");
+  const std::string ring = "blocks/stream/ring/";
+  test::write(p / (ring + "impl/low.c"), "#include \"low.h\"\n");
+  test::write(p / (ring + "impl/low.h"), "int low(int n);\n");
+  Langs reader;
+  auto idx = open_index(p.path());
+  const auto header = [&] {
+    auto s = idx->db().q("SELECT name FROM symbols WHERE file LIKE '%impl/low.h'");
+    return s.step() ? s.text(0) : std::string();
+  };
+  const auto compile = [&](const std::string& with) {
+    test::write(p / "build/compile_commands.json", "[{\"directory\": \"" + p.path().generic_string() + "\", \"file\": \"" + ring + "impl/low.c\", \"command\": \"" + with + " -c " + ring + "impl/low.c\"}]");
+  };
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_");
+  reader.read.clear();
+  compile("cc");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_c");
+  CHECK(reader.read == std::vector<std::string>{ring + "impl/low.h"});  // the name of low.c says it already
+  reader.read.clear();
+  compile("cc -O2 -DLEVEL=3");  // nothing that changes how it is read
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(reader.read.empty());
+  compile("c++");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_cpp");
+  fs::remove(p / "build/compile_commands.json");
+  REQUIRE(idx->update({false, &reader}));
+  CHECK(header() == "lang_");
 }
 
 TEST_CASE("index: corrupted index.db is recreated automatically and Db::q never aborts on bad SQL") {

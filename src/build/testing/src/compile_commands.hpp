@@ -1,30 +1,22 @@
 #pragma once
-// compile_commands.json: how the project's own build compiles each file, for a check of single files without the build (ADR 0028).
+// How the project's own build compiles each file, for a check of single files without the build (ADR 0028). compile_commands.json is read by
+// analysis.commands.
 #include <filesystem>
-#include <map>
-#include <optional>
 #include <string>
 #include <vector>
 
-#include "kk/project/config.hpp"
+#include "kk/analysis/commands.hpp"
 
 namespace kk::build {
 
 namespace fs = std::filesystem;
 
-struct CompileCommand {
-  fs::path dir;  // where it runs
-  std::vector<std::string> argv;  // empty: not known
-};
-using CompileCommands = std::map<fs::path, CompileCommand>;  // by file, absolute
-
-// compile_commands.json of the project's own build: [project] compile_commands, the project root, the
-// build folder, or a folder right under it (a preset's binary dir, build/linux).
-std::optional<fs::path> find_compile_commands(const fs::path& root, const project::Config& cfg);
-std::optional<CompileCommands> read_compile_commands(const fs::path& file);
-std::optional<CompileCommands> parse_compile_commands(const std::string& text);
-// The words of a command, as a shell splits them: blanks separate, quotes group, a backslash escapes.
-std::vector<std::string> split_words(const std::string& command);
+using analysis::CompileCommand;
+using analysis::CompileCommands;
+using analysis::find_compile_commands;
+using analysis::parse_compile_commands;
+using analysis::read_compile_commands;
+using analysis::split_words;
 
 // The compile command of a file without its outputs (object, dependency file): -fsyntax-only checks
 // the file, its warnings included, and writes nothing.

@@ -14,12 +14,14 @@ call    project.schema:fill_boxes
 call    analysis.index:cached_facts
 call    project.schema:left_out_of_boxes
 call    project.schema:why_outside
+call    analysis.commands:files_as_built
 use     base.graph
 use     base.os
 use     base.text
 use     project.model
 use     project.schema
 use     analysis.facts
+use     project.config
 inv     importing writes cards only, the code stays as it is
 inv     in mode tool the code becomes one open box, the folders of others closed ones
 inv     a piece is cut without moving a file, and its card names what crosses its border

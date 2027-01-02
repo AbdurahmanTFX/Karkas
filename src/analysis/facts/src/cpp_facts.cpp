@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@
 #include "cpp_tokens.hpp"
 #include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/text.hpp"
 
@@ -757,12 +759,79 @@ FileFacts facts_of(const std::string& content, bool api) {
   return out;
 }
 
+// The code with the macros of its build written out, each in its line; nothing where it has none of them. One the code defines itself is its own.
+std::optional<std::string> with_macros(const std::string& code, std::map<std::string, std::string, std::less<>> macros) {
+  std::erase_if(macros, [](const auto& m) { return m.second.find_first_of("\"<\n") != std::string::npos; });  // a string, a file to include
+  Tokens lines(code);
+  for (Token t = lines.next(true); t.kind != 0 && !macros.empty(); t = lines.next(true)) {
+    if (t.kind != '#') continue;
+    auto said = base::trim(std::string_view(code).substr(t.from + 1, t.to - t.from - 1));
+    if (!said.starts_with("define") && !said.starts_with("undef")) continue;
+    said = base::trim(said.substr(said.starts_with("define") ? 6 : 5));
+    std::size_t end = 0;
+    while (end < said.size() && word_char(said[end])) ++end;
+    if (const auto it = macros.find(said.substr(0, end)); it != macros.end()) macros.erase(it);
+  }
+  if (macros.empty()) return std::nullopt;
+  std::string out;
+  std::size_t done = 0;
+  Tokens in(code);
+  for (Token t = in.next(); t.kind != 0; t = in.next()) {
+    const auto it = t.kind == 'w' ? macros.find(std::string_view(code).substr(t.from, t.to - t.from)) : macros.end();
+    if (it == macros.end()) continue;
+    out += code.substr(done, t.from - done) + it->second;
+    done = t.to;
+  }
+  return done == 0 ? std::nullopt : std::optional(out + code.substr(done));
+}
+
+// Everything `less` has is in `more`, which has more of it.
+bool has_more(const FileFacts& more, const FileFacts& less) {
+  const auto names = [](const FileFacts& f) {
+    std::multiset<std::pair<std::string, std::string>> out;
+    for (const auto& d : f.defs) out.emplace(d.kind, d.name);
+    for (const auto& s : f.symbols) out.emplace("shown " + s.kind, s.scope + "::" + s.name);
+    return out;
+  };
+  const auto a = names(more), b = names(less);
+  return a.size() > b.size() && std::ranges::includes(a, b);
+}
+
+// #include LIB_CONFIG_H with -DLIB_CONFIG_H="lib.h"
+void add_named_includes(std::string_view code, const std::map<std::string, std::string>& macros, std::vector<RefFact>& refs) {
+  const auto known = refs.size();
+  int line = 1;
+  std::size_t at = 0;
+  Tokens in(code);
+  for (Token t = in.next(true); t.kind != 0; t = in.next(true)) {
+    if (t.kind != '#') continue;
+    auto said = base::trim(code.substr(t.from + 1, t.to - t.from - 1));
+    if (!said.starts_with("include")) continue;
+    said = base::trim(said.substr(7));
+    std::size_t end = 0;
+    while (end < said.size() && word_char(said[end])) ++end;
+    const auto it = macros.find(std::string(said.substr(0, end)));
+    if (it == macros.end() || it->second.size() < 3 || (it->second[0] != '"' && it->second[0] != '<')) continue;
+    line += static_cast<int>(std::ranges::count(code.substr(at, t.from - at), '\n'));
+    at = t.from;
+    refs.push_back(RefFact{line, "include", it->second.substr(1, it->second.size() - 2), it->second[0] == '<'});
+  }
+  if (refs.size() > known) std::ranges::stable_sort(refs, {}, &RefFact::line);
+}
+
 }  // namespace
 
-FileFacts analyze_cpp(std::string_view text, bool api, std::string_view file) {
+FileFacts analyze_cpp(std::string_view text, bool api, std::string_view file, const FileBuild* build) {
   auto content = plain_macros(text);
-  const CNames names(content, file);
-  return names.restored(facts_of(content, api));
+  const CNames names(content, file, build != nullptr ? std::string_view(build->lang) : std::string_view());
+  auto facts = facts_of(content, api);
+  if (build != nullptr && !build->macros.empty()) {
+    if (const auto written_out = with_macros(content, {build->macros.begin(), build->macros.end()})) {
+      if (auto more = facts_of(*written_out, api); has_more(more, facts)) facts = std::move(more);
+    }
+    add_named_includes(content, build->macros, facts.refs);
+  }
+  return names.restored(std::move(facts));
 }
 
 }  // namespace kk::analysis

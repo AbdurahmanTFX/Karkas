@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/edit/import.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -25,6 +27,7 @@ struct SourceFile {
   bool split = true;    // its language keeps the interface in headers (C/C++); otherwise the file is its api
   std::string text;
   analysis::FileFacts facts;
+  std::shared_ptr<const analysis::FileBuild> build{};  // what the project's own build says of it
 };
 
 struct Module {

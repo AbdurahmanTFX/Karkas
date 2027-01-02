@@ -1,0 +1,17 @@
+@block analysis.commands
+purpose what the project's own build says of each C and C++ file: language, folders, macros
+kind    shared
+thread  any
+fn      read_compile_commands(file) -> optional<CompileCommands>
+fn      parse_compile_commands(text) -> optional<CompileCommands>
+fn      split_words(command) -> vector<string>
+fn      told_by(command, file) -> Told
+fn      files_as_built(root, cfg, sources) -> map<string, FileBuild>
+fn      find_compile_commands(root, cfg) -> std::optional<std::filesystem::path>
+fn      includes_in(text) -> vector<string>
+fn      language_by_name(file) -> string
+use     base.os
+use     base.text
+use     project.config
+inv     without the file, or with a broken or an old one, nothing is said and nothing fails
+inv     what several commands say differently of a file is not said

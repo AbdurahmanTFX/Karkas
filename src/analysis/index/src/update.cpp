@@ -17,11 +17,13 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/code_files.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/db.hpp"
 #include "kk/base/error.hpp"
 #include "kk/base/hash.hpp"
 #include "kk/base/json_text.hpp"
 #include "kk/base/paths.hpp"
+#include "kk/base/text.hpp"
 #include "kk/project/notes.hpp"
 #include "kk/project/page.hpp"
 #include "kk/project/schema.hpp"
@@ -38,6 +40,13 @@ namespace {
 // Fingerprints (ADR 0029). The code part — cards, code, approvals, tests, the analyzer's version —
 // decides whether the code is analyzed and checked again; the service part — tickets, changes,
 // probes, run journals, written by every agent run — only refreshes its own tables.
+std::string as_text(const FileBuild& b) {
+  std::string out = b.lang;
+  for (const auto& [name, value] : b.macros) out += fmt::format("\n{}={}", name, value);
+  for (const auto& [inc, files] : b.includes) out += "\n" + inc + " " + base::join(files, " ");
+  return out;
+}
+
 std::string code_fingerprint(const fs::path& root, const project::Schema& schema, const std::vector<CodeFile>& files, const std::string& analyzer_version) {
   std::vector<std::pair<std::string, std::string>> fp;
   fp.emplace_back("project.ksl", file_fingerprint(root / "project.ksl"));
@@ -45,6 +54,7 @@ std::string code_fingerprint(const fs::path& root, const project::Schema& schema
   for (const auto& i : schema.issues) fp.emplace_back("issue:" + i.str(), "");
   for (const auto& f : files) {
     fp.emplace_back("file:" + f.path, f.hash + f.role + f.block);
+    if (f.build) fp.emplace_back("build:" + f.path, as_text(*f.build));
     if (f.foreign || !project::is_html_file(f.path)) continue;  // D11 depends on what the page loads, also when that is no code
     for (const auto& r : project::page_refs(base::read_file(root / f.path).value_or(""))) {
       const auto to = project::page_ref_file(f.path, r.target);
@@ -135,8 +145,19 @@ FileFacts facts_from_json(const json& j) {
 // The facts of a file as the index keeps them. Bytes that are no UTF-8 are replaced there, and nobody goes by other names than the next run.
 std::string facts_text(ICodeAnalyzer& analyzer, const CodeFile& f, const std::string& code) { return base::dump_json(facts_to_json(analyzer.analyze(f, code))); }
 
-// What the facts of a file are made from: its text, its name, which says the language, and whether others see it. The analyzer comes last.
-std::string facts_key(const CodeFile& f, std::string_view analyzer) { return fmt::format("{}@{}{}@{}", f.hash, f.role == "api" ? "api:" : "", f.path, analyzer); }
+// What the facts of a file are made from: its text, its name, which says the language, whether others see it, and what the build says of its
+// language and its macros (docs/adr/0133). The analyzer comes last.
+std::string facts_key(const CodeFile& f, std::string_view analyzer) {
+  std::string told;
+  // What the name says already is no news: with a new build only the headers are read again.
+  const auto lang = f.build && f.build->lang != language_by_name(f.path) ? f.build->lang : std::string();
+  if (f.build && (!lang.empty() || !f.build->macros.empty())) {
+    told = lang;
+    for (const auto& [name, value] : f.build->macros) told += fmt::format(" {}={}", name, value);
+    told = base::xxh3_hex(told) + ":";
+  }
+  return fmt::format("{}@{}{}{}@{}", f.hash, told, f.role == "api" ? "api:" : "", f.path, analyzer);
+}
 
 // Drops the facts nobody will ask for: of old files and other analyzers, all but the newest, as many as there are files.
 VoidResult drop_old_facts(Db& db, const std::vector<CodeFile>& files, const std::string& analyzer_version) {

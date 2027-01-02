@@ -6,6 +6,7 @@
 #include <fmt/format.h>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -14,10 +15,12 @@
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/analysis/cpp_facts.hpp"
 #include "kk/base/hash.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/text.hpp"
+#include "kk/project/config.hpp"
 #include "kk/project/ksl.hpp"
 #include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
@@ -46,8 +49,18 @@ std::string role_of(const project::Dirs& dirs, const fs::path& rel_in_block) {
   return "other";
 }
 
+// The includes of the C and C++ files, for what the build says of them; `wanted` false: there is no build to ask.
+struct Includes {
+  bool wanted = false;
+  std::vector<Source> sources;
+  void take(const std::string& path, const std::string& text) {
+    const auto* lang = wanted ? project::language_of(path) : nullptr;
+    if (lang != nullptr && lang->id == "cpp") sources.push_back({path, includes_in(text)});
+  }
+};
+
 void add_files_under(const project::Schema& schema, const fs::path& dir, const std::string& block,
-                     const std::function<std::string(const fs::path&)>& role, std::vector<CodeFile>& out) {
+                     const std::function<std::string(const fs::path&)>& role, std::vector<CodeFile>& out, Includes& includes) {
   std::error_code ec;
   if (!fs::is_directory(dir, ec)) return;
   std::vector<fs::path> paths;
@@ -72,6 +85,7 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
+    includes.take(f.path, *text);
     out.push_back(std::move(f));
   }
 }
@@ -80,7 +94,7 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
 // .pyi, .d.ts, .mli) are its api, the rest its impl; a file of a language without headers is impl
 // whose public names the analyzer marks exported (ADR 0051). Listed files that are not code (data,
 // configuration; ADR 0027) belong to the block but are no code facts.
-void add_listed_files(const project::Schema& schema, const project::Block& b, std::vector<CodeFile>& out) {
+void add_listed_files(const project::Schema& schema, const project::Block& b, std::vector<CodeFile>& out, Includes& includes) {
   for (const auto& rel : b.file_list()) {
     auto p = schema.root / rel;
     if (!project::is_code_file(p) && (b.box == project::Box::None || !project::is_page_file(p))) continue;
@@ -102,6 +116,7 @@ void add_listed_files(const project::Schema& schema, const project::Block& b, st
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
+    includes.take(f.path, *text);
     out.push_back(std::move(f));
   }
 }
@@ -111,12 +126,14 @@ void add_listed_files(const project::Schema& schema, const project::Block& b, st
 std::vector<CodeFile> collect_code_files(const project::Schema& schema) {
   std::vector<CodeFile> out;
   const auto& dirs = schema.project.dirs;
+  const auto cfg = project::load_config(schema.root).value_or(project::Config{});
+  Includes includes{find_compile_commands(schema.root, cfg).has_value(), {}};
   for (const auto& b : schema.blocks) {
     if (!b.has_code()) continue;
     auto dir = schema.root / b.dir;
     add_files_under(schema, dir, b.id, [&](const fs::path& p) { return role_of(dirs, p.lexically_relative(dir)); },
-                    out);
-    if (b.external()) add_listed_files(schema, b, out);
+                    out, includes);
+    if (b.external()) add_listed_files(schema, b, out, includes);
   }
   // Integration tests of groups: tests/integration/<group id>/ (12.3).
   auto integ = schema.root / "tests" / "integration";
@@ -125,10 +142,14 @@ std::vector<CodeFile> collect_code_files(const project::Schema& schema) {
     for (const auto& e : fs::directory_iterator(integ, ec)) {
       if (!e.is_directory(ec)) continue;
       std::string id = e.path().filename().string();
-      add_files_under(schema, e.path(), id, [](const fs::path&) { return std::string("test"); }, out);
+      add_files_under(schema, e.path(), id, [](const fs::path&) { return std::string("test"); }, out, includes);
     }
   }
   std::sort(out.begin(), out.end(), [](const CodeFile& a, const CodeFile& b) { return a.path < b.path; });
+  auto built = files_as_built(schema.root, cfg, includes.sources);
+  for (auto& f : out) {
+    if (const auto it = built.find(f.path); it != built.end()) f.build = std::make_shared<const FileBuild>(std::move(it->second));
+  }
   return out;
 }
 

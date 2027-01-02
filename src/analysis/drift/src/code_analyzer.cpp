@@ -26,7 +26,7 @@ FileFacts CodeAnalyzer::analyze(const CodeFile& file, std::string_view content) 
     if (auto f = analyze_tags(*lang, content, interface, file.path)) return std::move(*f);
     return analyze_lexical(*lang, content, interface, file.path);
   }
-  return analyze_cpp(content, file.role == "api", file.path);
+  return analyze_cpp(content, file.role == "api", file.path, file.build.get());
 }
 
 std::unique_ptr<ICodeAnalyzer> code_analyzer() { return std::make_unique<CodeAnalyzer>(); }

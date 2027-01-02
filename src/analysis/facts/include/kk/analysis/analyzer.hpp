@@ -2,6 +2,7 @@
 // Hook for code analysis (implemented by kk_code with tree-sitter). The index
 // calls it only for new or changed files and caches the facts by content hash.
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -10,6 +11,8 @@
 #include "kk/project/state.hpp"
 
 namespace kk::analysis {
+
+struct FileBuild;  // commands.hpp
 
 struct SymbolFact {
   std::string name;   // "push", "IRing", "IRing::push"
@@ -65,6 +68,7 @@ struct CodeFile {
   int lines = 0;
   bool skeleton = false;  // contains the "karkas:skeleton" marker (generated stub)
   bool foreign = false;   // of a closed box (docs/adr/0124): nobody reads it, `hash` is its size and time, it has no facts
+  std::shared_ptr<const FileBuild> build{};  // what the project's own build says of it (docs/adr/0133); none: it says nothing
 };
 
 struct ResolvedRef {

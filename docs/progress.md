@@ -1918,3 +1918,15 @@
   the test data tied a Python block to the C++ build; `ctest 2>&1 | tail -5` passed for every block; `karkas done` said DONE of a block nobody had tested; the runner of plain Python tests never
   called `setUpClass` and let async tests pass unrun; an index written just before the repair of the index lost the names (its version is 5 now); `karkas code <block> <name>` did not find functions its
   own list named (T-0044); `blocks/` closed to the reader was "0 blocks, 0 errors" (T-0043). Left open: T-0046, T-0047.
+
+## What the project's own build says (2027-01-02, ADR 0133, C-0154, C-0155)
+
+- New block `analysis.commands`: `compile_commands.json` is read once for the analysis, the import and the check of single files. From it come the language of a file, and of a header through the files
+  that include it, the file an `#include` means, and the macros that help where the parser loses its way. No branch of an `#if` is hidden by a `-D`. Without the file, or with a broken or an old
+  one, everything is as before; the entries of a broken file with a wrong type in them ended the program.
+- Measured on four projects, imported whole, without the list and with it: libgit2 (538 files) 2315 includes of project files found, with it 2473; curl (722) 2415 and 2640; leveldb and zstd no
+  difference. No include that was found is lost, no definition is lost, the findings of `karkas check` are the same. Held against `gcc -MM` in 379 commands, which reach files of these projects 17 478
+  times: missed was one header that an assembler file includes, and what a unity file brings, which is read since.
+- Reading the list and following the includes takes 70 to 90 ms for 1300 files and 1.3 MB of commands with optimisation, and 8 to 24 ms when asked again in the same program. When a list appears,
+  only headers whose language it tells, and files with macros that count, are read again.
+- A unity build and files a build makes (moc) bring the files of the project they include.

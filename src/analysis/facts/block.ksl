@@ -12,10 +12,12 @@ fn      block_api_hash(files, block) -> string
 fn      code_parts(lang, text) -> CodeParts
 fn      without_headers(files, block) -> bool
 fn      whole_in_headers(schema, files, block) -> bool
-fn      analyze_cpp(content, api, file) -> FileFacts
+fn      analyze_cpp(content, api, file, build) -> FileFacts
 use     base.os
 use     base.text
 use     project.model
 use     project.records
 use     project.schema
+use     analysis.commands
+use     project.config
 inv     a file gives the same facts whatever the others hold

@@ -12,8 +12,8 @@ namespace kk::analysis {
 // Such a name gets another last letter before the parser looks, in its own place, and its own again in what was found.
 class CNames {
  public:
-  // `file`: its name, which may say what it is written in.
-  explicit CNames(std::string& code, std::string_view file = {});
+  // `file`: its name, which may say what it is written in; `lang`: "c" or "cpp" where that is known for sure.
+  explicit CNames(std::string& code, std::string_view file = {}, std::string_view lang = {});
   [[nodiscard]] FileFacts restored(FileFacts facts) const;
 
  private:

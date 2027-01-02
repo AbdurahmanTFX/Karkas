@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "cpp_tokens.hpp"
+#include "kk/analysis/commands.hpp"
 #include "kk/base/text.hpp"
 
 namespace kk::analysis {
@@ -180,12 +181,10 @@ std::size_t word_in(std::string_view text, std::string_view word, std::size_t fr
 
 }  // namespace
 
-CNames::CNames(std::string& code, std::string_view file) {
-  const auto dot = file.rfind('.');
-  const auto kind = dot == npos ? std::string() : base::to_lower(file.substr(dot + 1));
-  static const Words kCpp = {"cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "h++", "ipp", "tpp", "tcc", "ixx", "cppm", "mm", "cu"};
-  if (kCpp.contains(kind) || file.ends_with(".C")) return;
-  Reader in(code, kind == "c");
+CNames::CNames(std::string& code, std::string_view file, std::string_view lang) {
+  const auto by_name = language_by_name(file);
+  if ((lang.empty() ? std::string_view(by_name) : lang) == "cpp") return;
+  Reader in(code, lang == "c" || by_name == "c");
   if (!in.read()) return;
   for (const auto& [word, found] : in.words) {
     if (!found.name) continue;

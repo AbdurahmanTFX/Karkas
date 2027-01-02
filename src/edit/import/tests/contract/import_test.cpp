@@ -273,3 +273,33 @@ TEST_CASE("import: a big folder is cut into groups of modules that use each othe
   CHECK(whole->clustered.empty());
   CHECK(find(*whole, "big.mesh") != nullptr);
 }
+
+TEST_CASE("import: an include is the file the project's build finds, where the names alone do not tell (ADR 0133)") {
+  test::TempDir d{"built_import"};
+  test::write(d / "project.ksl", "@project lib\nlang cpp\n");
+  for (const char* area : {"old", "fresh"}) {
+    const std::string a = area;
+    test::write(d / (a + "/inc/conf.h"), "#pragma once\nint conf(int n);\n");
+    test::write(d / (a + "/inc/conf.c"), "#include \"conf.h\"\nint conf(int n) { return n; }\n");
+  }
+  test::write(d / "app/pump.h", "#pragma once\nint pump(int n);\n");
+  test::write(d / "app/pump.c", "#include \"pump.h\"\n#include \"conf.h\"\nint pump(int n) { return conf(n); }\n");
+  const auto links = [&] {
+    auto plan = edit::plan_import(d.path(), {.whole = true});
+    REQUIRE_MESSAGE(plan, (plan ? "" : plan.error().str()));
+    const auto* pump = find(*plan, "app.pump");
+    REQUIRE(pump != nullptr);
+    std::string out;
+    for (const auto& c : pump->calls) out += "call " + c.target.str() + "\n";
+    for (const auto& u : pump->uses) out += "use " + u.target + "\n";
+    return out;
+  };
+  const auto before = links();
+  CHECK_FALSE(base::contains(before, "fresh"));  // two files have the name: nobody knows
+  const auto root = d.path().generic_string();
+  test::write(d / "build/compile_commands.json", "[{\"directory\": \"" + root + "/build\", \"file\": \"" + root + "/app/pump.c\", \"command\": \"cc -I../fresh/inc -I../old/inc -c ../app/pump.c\"}]");
+  CHECK(base::contains(links(), "call fresh."));
+  CHECK_FALSE(base::contains(links(), "old"));
+  test::write(d / "build/compile_commands.json", "[{\"directory\": ");
+  CHECK(links() == before);
+}

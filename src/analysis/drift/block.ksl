@@ -16,5 +16,6 @@ use     project.model
 use     project.records
 use     project.schema
 use     analysis.facts
+use     analysis.commands
 inv     a leaf without a link cannot include another leaf api
 inv     drift checks read the project, they never write it

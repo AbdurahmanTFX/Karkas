@@ -100,10 +100,18 @@ void Import::find_links() {
     all_paths.insert(files[i].path);
     file_index[files[i].path] = i;
   }
-  auto resolve = [&](const std::string& from, const analysis::RefFact& r) -> std::optional<std::size_t> {
-    auto rel = (fs::path(from).parent_path() / r.target).lexically_normal().generic_string();
-    if (all_paths.contains(rel)) return file_index[rel];
-    if (r.system) return std::nullopt;
+  auto resolve = [&](const SourceFile& from, const analysis::RefFact& r) -> std::vector<std::size_t> {
+    if (from.build) {  // the build knows where it looks (docs/adr/0133)
+      const auto it = from.build->includes.find(r.system ? "<" + r.target + ">" : "\"" + r.target + "\"");
+      if (it != from.build->includes.end()) {
+        std::vector<std::size_t> out;
+        for (const auto& p : it->second) out.push_back(file_index.at(p));
+        return out;
+      }
+    }
+    auto rel = (fs::path(from.path).parent_path() / r.target).lexically_normal().generic_string();
+    if (all_paths.contains(rel)) return {file_index[rel]};
+    if (r.system) return {};
     std::optional<std::size_t> hit;
     int n = 0;
     for (const auto& p : all_paths) {
@@ -112,7 +120,7 @@ void Import::find_links() {
         ++n;
       }
     }
-    return n == 1 ? hit : std::nullopt;
+    return n == 1 ? std::vector{*hit} : std::vector<std::size_t>();
   };
   const auto& common = analysis::common_call_names();
   const analysis::PathIndex path_index(std::vector<std::string>(all_paths.begin(), all_paths.end()));
@@ -122,7 +130,7 @@ void Import::find_links() {
       for (const auto& r : files[i].facts.refs) {
         std::vector<std::size_t> targets;
         if (r.kind == "include") {
-          if (auto t = resolve(files[i].path, r)) targets.push_back(*t);
+          targets = resolve(files[i], r);
         } else if (r.kind == "import") {
           if (const auto* lang = project::language_of(files[i].path)) {
             for (const auto& p : analysis::resolve_import(*lang, files[i].path, r.target, path_index)) targets.push_back(file_index[p]);
