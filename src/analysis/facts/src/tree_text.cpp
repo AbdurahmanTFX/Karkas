@@ -112,6 +112,11 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     }
     return std::pair(out, q);
   };
+  auto last_of = [](TSNode x) {  // f of f<int> and of template f<int>
+    if (type_of(x) == "dependent_name" && ts_node_named_child_count(x) > 0) x = ts_node_named_child(x, 0);
+    const auto k = type_of(x);
+    return k == "template_method" || k == "template_function" ? field(x, "name") : x;
+  };
   auto template_args = [&](auto&& self, TSNode x) -> void {
     if (ts_node_is_null(x)) return;
     if (type_of(x) == "template_argument_list") {
@@ -126,17 +131,14 @@ void TreeText::cpp_names(TSNode n, Names& into, std::vector<TSNode>& next) const
     if (ft == "identifier") {
       into.calls.insert(text(f));
     } else if (ft == "field_expression") {
-      TSNode name = field(f, "field");
-      if (type_of(name) == "template_method") {
-        template_args(template_args, name);
-        name = field(name, "name");
-      }
+      TSNode name = last_of(scope_of(field(f, "field")).second);
+      template_args(template_args, field(f, "field"));
       TSNode object = field(f, "argument");
       into.calls.insert((type_of(object) == "this" ? "this." : ".") + text(name));
       next.push_back(object);
     } else if (ft == "qualified_identifier" || ft == "template_function") {
       const auto [scope, last] = scope_of(f);
-      const auto name = text(type_of(last) == "template_function" ? field(last, "name") : last);
+      const auto name = text(last_of(last));
       if (scope != "std" && !scope.starts_with("std::")) into.calls.insert(scope.empty() ? name : scope + "::" + name);
       template_args(template_args, f);
     } else if (!ts_node_is_null(f)) {
@@ -257,9 +259,9 @@ void TreeText::names(TSNode start, const std::vector<ByteSpan>& holes, DefFact& 
     else other_names(n, found, open);
   }
   found.locals.insert(std::string(own));
-  static const std::set<std::string, std::less<>> kCasts = {"", "static_cast", "dynamic_cast", "const_cast", "reinterpret_cast"};
+  static const std::set<std::string, std::less<>> kNoCall = {"", "static_cast", "dynamic_cast", "const_cast", "reinterpret_cast", "noexcept"};
   for (const auto& c : found.calls) {
-    if (!kCasts.contains(c) && !found.locals.contains(c)) out.calls.push_back(c);
+    if (!kNoCall.contains(c) && !found.locals.contains(c)) out.calls.push_back(c);
   }
   static const std::set<std::string, std::less<>> kNoise = {"", "std", "string", "string_view", "size_t", "self", "Self", "this", "auto"};
   for (const auto& u : found.uses) {

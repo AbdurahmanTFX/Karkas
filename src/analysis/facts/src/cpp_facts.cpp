@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "c_names.hpp"
 #include "cpp_tokens.hpp"
 #include "definitions.hpp"
 #include "kk/analysis/analyzer.hpp"
@@ -91,9 +92,10 @@ std::string declarator_name(TSNode d, std::string_view src, std::string* scope =
     }
     return n;
   }
-  // template_function: f<int>; template_type: the name of a class template specialization,
+  // template_function: f<int>; template_method: x.f<int>; template_type: the name of a class template specialization,
   // struct serialize<T, true> { ... }.
-  if (t == "template_function" || t == "template_type") return declarator_name(field(d, "name"), src, scope);
+  if (t == "template_function" || t == "template_method" || t == "template_type") return declarator_name(field(d, "name"), src, scope);
+  if (t == "dependent_name" && ts_node_named_child_count(d) > 0) return declarator_name(ts_node_named_child(d, 0), src, scope);  // x.template f<int>
   return {};
 }
 
@@ -267,18 +269,28 @@ struct Walker {
           name = text_of(f, src);
           if (locals.contains(name)) name.clear();
         }
-        if (ft == "field_expression") name = text_of(field(f, "field"), src);
+        if (ft == "field_expression") name = declarator_name(field(f, "field"), src, &before);
         if (ft == "qualified_identifier" || ft == "template_function") name = declarator_name(f, src, &before);
       }
-      if (!name.empty()) facts.refs.push_back(RefFact{line_of(n), "call", name, false, before});
+      if (!name.empty() && name != "noexcept") facts.refs.push_back(RefFact{line_of(n), "call", name, false, before});
     }
     each_named(n, [&](TSNode c) { calls_in(c, locals); });
+  }
+
+  // The calls of what stands outside of a body: first values, values of an enum. The type with a body before a variable is walked by itself.
+  void calls_of(TSNode n) {
+    std::set<std::string> locals;
+    const TSNode type = type_of(n).ends_with("declaration") ? field(n, "type") : TSNode{};
+    each_named(n, [&](TSNode c) {
+      if (ts_node_is_null(type) || !ts_node_eq(c, type)) calls_in(c, locals);
+    });
   }
 
   void walk(TSNode n, bool in_class) {
     auto t = type_of(n);
     if (t == "preproc_include") {
       TSNode p = field(n, "path");
+      if (const auto pt = ts_node_is_null(p) ? std::string_view() : type_of(p); pt != "string_literal" && pt != "system_lib_string") return;  // LIB_CONFIG_H: nobody knows which file it is
       std::string path = text_of(p, src);
       bool sys = !path.empty() && path[0] == '<';
       if (path.size() >= 2) path = path.substr(1, path.size() - 2);
@@ -316,6 +328,7 @@ struct Walker {
     if (t == "enum_specifier") {
       TSNode name = field(n, "name");
       if (!ts_node_is_null(name)) add(text_of(name, src), "enum", line_of(n));
+      if (TSNode body = field(n, "body"); !ts_node_is_null(body)) calls_of(body);
       return;
     }
     if (t == "alias_declaration") {
@@ -336,6 +349,7 @@ struct Walker {
         auto tt = type_of(ty);
         if (tt == "class_specifier" || tt == "struct_specifier" || tt == "enum_specifier" || tt == "union_specifier") walk(ty, in_class);
       }
+      calls_of(n);
       // A declaration may hold several declarators; take every function declarator.
       uint32_t cnt = ts_node_child_count(n);
       for (uint32_t i = 0; i < cnt; ++i) {
@@ -353,13 +367,16 @@ struct Walker {
         function_like(n, fn, in_class, true);
         TSNode plist = field(fn, "parameters");
         if (!ts_node_is_null(plist)) {
+          calls_of(plist);  // int f(int a = g())
           for (const auto& [pt, pn] : params_of(plist, src)) {
             if (!pn.empty()) locals.insert(pn);
           }
         }
       }
-      TSNode body = field(n, "body");
-      if (!ts_node_is_null(body)) calls_in(body, locals);
+      each_named(n, [&](TSNode c) {  // its body, and what a constructor begins with
+        const auto ct = type_of(c);
+        if (ct == "field_initializer_list" || ct == "try_statement" || ct == "compound_statement") calls_in(c, locals);
+      });
       return;
     }
     if (t == "template_declaration" || t == "linkage_specification" || t == "declaration_list" ||
@@ -368,10 +385,7 @@ struct Walker {
       each_named(n, [&](TSNode c) { walk(c, in_class); });
       return;
     }
-    if (t == "expression_statement" || t == "compound_statement") {
-      std::set<std::string> locals;
-      calls_in(n, locals);
-    }
+    if (t.ends_with("_statement")) calls_of(n);  // a macro of the file, or a body the parser did not follow
   }
 };
 
@@ -654,10 +668,7 @@ void add_includes(std::string_view code, std::vector<RefFact>& refs) {
   if (refs.size() > known) std::ranges::stable_sort(refs, {}, &RefFact::line);
 }
 
-}  // namespace
-
-FileFacts analyze_cpp(std::string_view text, bool api) {
-  const auto content = plain_macros(text);
+FileFacts facts_of(const std::string& content, bool api) {
   std::vector<Conditional> open;
   auto ways = ways_through(content, open);
   Parsed written;
@@ -683,6 +694,14 @@ FileFacts analyze_cpp(std::string_view text, bool api) {
   const auto same = [](const DefFact& a, const DefFact& b) { return a.kind == b.kind && a.name == b.name && a.hash == b.hash; };
   if (!written.broken.empty() && std::ranges::equal(written.facts.defs, out.defs, same)) out.rest = std::move(written.facts.rest);  // as it was before
   return out;
+}
+
+}  // namespace
+
+FileFacts analyze_cpp(std::string_view text, bool api) {
+  auto content = plain_macros(text);
+  const CNames names(content);
+  return names.restored(facts_of(content, api));
 }
 
 }  // namespace kk::analysis

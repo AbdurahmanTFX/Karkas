@@ -1,0 +1,69 @@
+// What a file of C or C++ names of others: the places it calls a function from, the files it includes.
+#include <doctest/doctest.h>
+
+#include <string>
+
+#include "kk/analysis/cpp_facts.hpp"
+#include "kk/base/text.hpp"
+
+using namespace kk;
+
+namespace {
+
+// "scope::name:line" of every call, in the order of the file.
+std::string calls(const std::string& text) {
+  std::string out;
+  for (const auto& r : analysis::analyze_cpp(text, true).refs) {
+    if (r.kind == "call") out += (out.empty() ? "" : " ") + (r.scope.empty() ? "" : r.scope + "::") + r.target + ":" + std::to_string(r.line);
+  }
+  return out;
+}
+
+// "kind name from-to: calls" of every definition.
+std::string definitions(const std::string& text) {
+  std::string out;
+  for (const auto& d : analysis::analyze_cpp(text, true).defs) {
+    out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ": " + base::join(d.calls, " ") + "\n";
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("refs: a constructor calls what gives its members and bases their first values (T-0036)") {
+  CHECK(calls("S::S() : a{f1()}, b(f2()) { f3(); }\n") == "f1:1 f2:1 f3:1");
+  CHECK(calls("template <class T>\nV<T>::V(int p)\n    : base<T>(f1(p)),\n      n::other{f2()},\n      m([&] { return f3(); }()) {}\n") == "f1:3 f2:4 f3:5");
+  CHECK(calls("struct K {\n  K(int f) : a(f(1)), b(f2(f)) {}\n  int a, b;\n};\n") == "f2:2");  // f is its own parameter
+  CHECK(calls("U::U() try : a(f1()) {\n  f2();\n} catch (...) {\n  f3();\n}\n") == "f1:1 f2:2 f3:4");
+}
+
+TEST_CASE("refs: what a variable, a member and a parameter begin with is called too (T-0036)") {
+  CHECK(calls("static const int a = f1();\nint b{f2()}, c(f3(1));\nauto d = [] { return f4(); };\n") == "f1:1 f2:2 f3:2 f4:3");
+  CHECK(calls("struct K {\n  int a = f1();\n  static constexpr int b{f2()};\n  struct I { int c = f3(); } i{f4()};\n  void g(int n = f5());\n};\n") == "f1:2 f2:3 f3:4 f4:4 f5:5");
+  CHECK(calls("int g(int a = f1(), int b = f2());\nint h(int c = f3()) { return c; }\n") == "f1:1 f2:1 f3:2");
+  CHECK(calls("static const row t[] = {\n  {\"a\", CAST(one)},\n  {\"b\", 0},\n};\n") == "CAST:2");
+  CHECK(calls("struct R { int n; } r = {f1()};\nenum E { A = f2() };\n") == "f1:1 f2:2");
+  // These call nothing.
+  CHECK(calls("int f(int);\nint (*g)(int);\nint h(int) noexcept(true);\nRing r(int);\n") == "");
+  CHECK(calls("template <class T> void f(T a) noexcept(noexcept(f1(a)));\nstruct K { void g() noexcept(noexcept(f2())) { f3(); } };\n") == "f1:1 f3:2");
+  CHECK(definitions("void g() noexcept(noexcept(f2())) { f3(); }\n") == "function g 1-1: f2 f3\n");
+}
+
+TEST_CASE("refs: a call is known by the name of its function, without template arguments and with what stands before it") {
+  const std::string text =
+      "void f(X& x, Y* y) {\n  x.get<int>(1);\n  x.template put<int>();\n  this->template go<3>();\n  y->Base::out(2);\n  A::template mk<int>();\n  this->a::b::c();\n  get<T>(x);\n  x.~X();\n}\n";
+  CHECK(calls(text) == "get:2 put:3 go:4 Base::out:5 A::mk:6 a::b::c:7 get:8 ~X:9");
+  CHECK(definitions(text) == "function f 1-10: .get .out .put .~X A::mk get this.c this.go\n");
+}
+
+TEST_CASE("refs: a file named by a macro is no include, for nobody knows which it is (T-0040)") {
+  const auto f = analysis::analyze_cpp("#include LIB_CONFIG_H\n#include \"a.h\"\n#include LIB_HEADER(b.h)\n#include <c/d.h>\n#ifdef X\n#include LIB_TREE_H /* why */\n#endif\nint f() { return f1(); }\n", true);
+  std::string out;
+  for (const auto& r : f.refs) out += r.kind + " " + r.target + (r.system ? " system" : "") + ":" + std::to_string(r.line) + "\n";
+  CHECK(out == "include a.h:2\ninclude c/d.h system:4\ncall f1:8\n");
+}
+
+TEST_CASE("refs: a statement outside of every function calls what it calls") {
+  // The parser takes the macro for a type with its values, and what follows for code of the file.
+  CHECK(calls("LIB_A {\n  g1();\n  if (a) { g2(); }\n  return g3();\n}\nint f() { return g4(); }\n") == "g1:2 g2:3 g3:4 g4:6");
+}

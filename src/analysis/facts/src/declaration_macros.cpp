@@ -37,13 +37,13 @@ bool sounds_like_macro(std::string_view w) {
 }
 
 const WordSet kPassed = {"static", "extern", "inline", "const", "volatile", "virtual", "constexpr", "consteval", "constinit", "friend", "mutable", "register", "thread_local", "_Thread_local",
-                         "typename", "typedef", "final", "export", "__inline", "__inline__", "__forceinline", "_Noreturn", "__extension__", "__thread", "__cdecl", "__stdcall", "__fastcall",
-                         "__thiscall", "__vectorcall", "restrict", "__restrict", "__restrict__", "__const", "_Atomic", "_Nonnull", "_Nullable"};
+                         "typename", "typedef", "final", "export", "__inline", "__inline__", "__forceinline", "_Noreturn", "__extension__", "__thread", "restrict", "__restrict", "__restrict__", "__const", "_Atomic", "_Nonnull", "_Nullable"};
 const WordSet kBuiltin = {"void", "bool", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "auto", "wchar_t", "char8_t", "char16_t", "char32_t", "_Bool", "_Complex", "__int64",
                           "__int128", "__float128"};
 const WordSet kWithParentheses = {"__attribute__", "__attribute", "__declspec", "alignas", "_Alignas", "decltype", "__asm__", "__asm", "asm"};
 const WordSet kNoDeclaration = {"return", "goto", "throw", "using", "namespace", "co_return", "co_await", "co_yield", "delete", "new", "if", "else", "while", "for", "do", "switch",
                                 "case", "default", "try", "sizeof", "static_assert", "concept", "requires"};
+const WordSet kConventions = {"__cdecl", "__stdcall", "__fastcall", "__thiscall", "__vectorcall", "__clrcall", "__pascal"};  // the parser knows them before a body only
 const WordSet kKeys = {"class", "struct", "union", "enum"};
 const WordSet kLabels = {"public", "private", "protected"};
 const WordSet kBehindParameters = {"const", "volatile", "noexcept", "throw", "override", "final", "mutable"};
@@ -60,11 +60,14 @@ class Heads {
       if (t.kind == '#') {
         branch(view(t.from + 1, t.to));
       } else if (t.kind == '{') {
+        const bool macro = !code && !over_ && key_ == npos && words_.size() == 1 && words_[0].capitals;
         if (!code && !over_) end('{');
         scopes_.push_back(code ? Scope{} : body_);
+        scopes_.back().macro = macro;
         start();
       } else if (t.kind == '}') {
         if (!code && !over_) macros(words_);  // Q_OBJECT }
+        if (!scopes_.empty() && scopes_.back().macro && goes_on(t)) continue;
         if (!scopes_.empty()) scopes_.pop_back();
         start();
       } else if (!code && t.kind == ';') {
@@ -88,6 +91,7 @@ class Heads {
   struct Scope {
     std::string name;  // of the class
     bool code = true;  // the body of a function, a list of values
+    bool macro = false;  // LIB_SETUP { ... }
   };
 
   [[nodiscard]] std::string_view view(std::size_t from, std::size_t to) const { return std::string_view(code_).substr(from, to - from); }
@@ -107,6 +111,18 @@ class Heads {
       known_.insert(text(w));
       blank(w.from, w.to);
     }
+  }
+
+  // LIB_A { ... } LIB_B { ... }: one such block the parser can follow in a class, two it takes for the end of the class. So they are one: LIB_A { ... ; LIB_B ; ... }
+  bool goes_on(const Token& close) {
+    Tokens ahead = in_;
+    const Token w = ahead.next(true);
+    if (w.kind != 'w' || !in_capitals(view(w))) return false;
+    const Token open = ahead.next(true);
+    if (open.kind != '{') return false;
+    code_[close.from] = code_[open.from] = ';';
+    in_ = ahead;
+    return true;
   }
 
   void start() {
@@ -194,6 +210,8 @@ class Heads {
       if (w == "operator") operator_name();
     } else if (kPassed.contains(w)) {
       return;
+    } else if (kConventions.contains(w)) {
+      blank(t.from, t.to);
     } else if (w == "explicit") {
       explicit_ = true;
     } else if (kLabels.contains(w)) {
@@ -267,7 +285,7 @@ class Heads {
   // void (LIB_CALL *hook)(int): `ahead` is behind the first "(".
   void pointer_macro(Tokens ahead) {
     const Token w = ahead.next();
-    if (w.kind != 'w' || !in_capitals(view(w))) return;
+    if (w.kind != 'w' || (!in_capitals(view(w)) && !kConventions.contains(view(w)))) return;
     Token name = ahead.next();
     if (name.kind == '*') name = ahead.next();
     if (name.kind == 'w' && ahead.next().kind == ')' && ahead.next().kind == '(') blank(w.from, w.to);
@@ -299,7 +317,7 @@ class Heads {
       } else if (types > 0) {
         if (!ends(after)) return false;
       } else {
-        const bool keyword = kPassed.contains(name) || kBuiltin.contains(name) || kKeys.contains(name) || kNoDeclaration.contains(name) || name == "operator" || name == "explicit";
+        const bool keyword = kPassed.contains(name) || kConventions.contains(name) || kBuiltin.contains(name) || kKeys.contains(name) || kNoDeclaration.contains(name) || name == "operator" || name == "explicit";
         type_inside = one && ends(after) && !keyword && (scopes_.empty() || name != scopes_.back().name);
       }
     } else if (next.kind == '*' || next.kind == '&') {  // LIB_PUBLIC(lib_stream) *lib_open(void);

@@ -254,6 +254,34 @@ TEST_CASE("macros: one that stands alone in a class before a block is a head, an
   CHECK(found("static const R u[] {\n  {1, 2},\n  {3, 4}\n  ROW_A\n};\nint f() { return 1; }\n") == "data u 1-5: R ROW_A\nfunction f 6-6: \n");
 }
 
+TEST_CASE("macros: blocks that macros begin, one right behind the other, do not cost their class (T-0042)") {
+  const auto found = [](const std::string& text) {
+    std::string out;
+    const auto f = analysis::analyze_cpp(text, true);
+    for (const auto& d : f.defs) out += d.kind + " " + d.name + " " + std::to_string(d.from) + "-" + std::to_string(d.to) + ": " + base::join(d.calls, " ") + "\n";
+    for (const auto& r : f.refs) out += r.target + ":" + std::to_string(r.line) + " ";
+    return out;
+  };
+  const std::string a = "  LIB_A {\n    g1();\n  }\n", b = "  LIB_B\n  {\n    if (x) g2();\n  }\n", c = "  LIB_C { int y = g3(1); }\n", f = "  int f() { return g4(); }\n", last = "int last() { return z1(); }\n";
+  CHECK(found("class T {\n" + a + b + c + f + "};\n" + last) == "type T 1-11: g1 g2 g3\nfunction T::f 10-10: g4\nfunction last 12-12: z1\ng1:3 g2:7 g3:9 g4:10 z1:12 ");
+  CHECK(found("class T {\n" + f + a + b + "};\n" + last) == "type T 1-10: g1 g2\nfunction T::f 2-2: g4\nfunction last 11-11: z1\ng4:2 g1:4 g2:8 z1:11 ");
+  CHECK(found("namespace n {\n" + a + b + f + "}\n" + last) == "function f 9-9: g4\nfunction last 11-11: z1\ng1:3 g2:7 g4:9 z1:11 ");
+  // With an #if between them each is there once in a text, and a word behind the body of a method begins nothing.
+  CHECK(found("class T {\n" + a + "#ifdef X\n" + b + "#endif\n" + f + "};\n" + last) == "type T 1-12: g1 g2\nfunction T::f 11-11: g4\nfunction last 13-13: z1\ng1:3 g2:8 g4:11 z1:13 ");
+}
+
+// int __cdecl f(int a); is no declaration to the parser, and it may take the next ones with it: wine/exception.h (T-0041).
+TEST_CASE("macros: how a function is called on Windows says nothing of it, and costs neither it nor what follows") {
+  for (const std::string word : {"__cdecl", "__stdcall", "__fastcall", "__thiscall", "__vectorcall", "__clrcall"}) {
+    CAPTURE(word);
+    CHECK(symbols("extern int " + word + " lib_close(library_stream *s);\nint last(void);\n") == "function lib_close: int\nfunction last: int\n");
+    CHECK(symbols("library_stream *" + word + " lib_open(void) { return 0; }\nint last(void);\n") == "function lib_open: library_stream *\nfunction last: int\n");
+  }
+  CHECK(definitions("extern int __cdecl __attribute__ ((__nothrow__,__returns_twice__)) set( R *buf,\n   E *frame );\nextern void LIB_NORETURN __cdecl jump( R *buf, int n );\n#define __TRY \\\n    do { F f; \\\n      do {\n"
+                    "static inline E *push( E *frame )\n{\n#ifdef A\n    return g1();\n#else\n    return g2();\n#endif\n}\n") == "declaration set\ndeclaration jump\nmacro __TRY\nfunction push\n");
+  CHECK(definitions("typedef int (__stdcall *hook)(int);\nstruct R { int (__cdecl *f)(int); };\nvoid __stdcall run(int (__cdecl *f)(int));\n") == "type hook\ntype R\ndeclaration run\n");
+}
+
 TEST_CASE("macros: one that is a statement of its own is one in every function, whatever its head says of classes") {
   const std::string body = " {\n  LIB_LOCK\n  if (a) g1(a);\n  LIB_BEGIN\n  return h1(a);\n}\n";
   const auto calls = [](const std::string& text) {
