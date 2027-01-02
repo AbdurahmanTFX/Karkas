@@ -1,0 +1,7 @@
+@change C-0153
+from    mcp
+reason  The tests of blocks in other languages beside C++ are a part of their own
+status  approved
+--- diff
+~ @block build.testing
++ part    beside beside.cpp beside.hpp

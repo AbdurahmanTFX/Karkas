@@ -1910,3 +1910,7 @@
   a drive letter counts as a folder there.
 - **Beside C++ a block in another language is one of its own** (T-0022, ADR 0132): `lang python` on its card, its files in its folder, its tests with the others, and what cannot be tested is named.
 - T-0020 was repaired before (08fdc46): 40 programs of these tests at once, none failed.
+- **The index** kept what it read of a file by its text alone: `a.c` and `a.cpp` with one text got the same facts, though their names say C and C++. Now by name and text.
+- **What the second reader found in T-0022**, repaired with a test each (see ADR 0132): a block with a script and a test in C++ was no longer built and its failing test said "none found", in
+  projects with C++ alone too; a failing test in C++ was hidden by a passing one in Python of the same block; `print('40 passed')` in a test made its block pass; skipped tests and a test that ends
+  the program counted as passed; `ctest; echo done` as `[test] command` passed for every block; `karkas run` did not find an entry block in Python.

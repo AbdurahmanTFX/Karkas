@@ -277,3 +277,20 @@ TEST_CASE("run: of several built programs the one named like the project is its 
   REQUIRE(two);
   CHECK(two->empty());
 }
+
+TEST_CASE("run: beside C++ an entry block in Python is started as Python, not looked for in the build (T-0022)") {
+  test::TempDir d{"run_beside"};
+  test::write(d / "project.ksl", "@project tone\nlang cpp python\nbuild cmake-ninja\nstd c++20\ntest doctest\n");
+  test::write(d / "blocks/app/block.ksl", "@block app\npurpose plays a tone\nkind entry\nthread main\nlang python\n");
+  const project::Config cfg;
+  auto t = build::run_target(load(d), cfg);
+  CHECK(base::contains(t.error, "has no code yet"));
+  test::write(d / "blocks/app/app.py", "print('hi')\n");
+  t = build::run_target(load(d), cfg, {"a b"});
+  CHECK(t.generated == "blocks/app/app.py");
+  if (base::find_in_path("python3") == "python3") return;
+  REQUIRE_MESSAGE(t.ok(), t.error);
+  REQUIRE(t.argv.size() == 3);
+  CHECK(t.argv[1] == "blocks/app/app.py");
+  CHECK(t.argv[2] == "a b");
+}

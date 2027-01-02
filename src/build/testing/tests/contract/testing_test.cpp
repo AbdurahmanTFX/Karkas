@@ -840,6 +840,140 @@ TEST_CASE("testing: beside C++ the tests of a block in another language run too 
   CHECK_MESSAGE(base::contains(told->text, "ran the lexer"), told->text);
 }
 
+namespace {
+
+// A project in C++ and others, as Karkas builds it with CMake.
+struct Beside {
+  test::TempDir d{"beside_more"};
+  project::Config cfg;
+  Beside() { test::write(d / "project.ksl", "@project two\nlang    cpp python javascript\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n"); }
+  void card(const std::string& dir, const std::string& more) {
+    test::write(d / ("blocks/" + dir + "/block.ksl"), "@block " + base::replace_all(dir, "/", ".") + "\npurpose p\nthread main\n" + more);
+  }
+  void file(const std::string& at, const std::string& text) { test::write(d / ("blocks/" + at), text); }
+  build::TestRun run(const std::vector<std::string>& blocks) {
+    auto r = build::TestService(d.path(), cfg).build_and_test(blocks);
+    REQUIRE_MESSAGE(r, (r ? "" : r.error().message));
+    return *r;
+  }
+  // "gen unit 1/2", a line for each entry
+  static std::string counts(const build::TestRun& r) {
+    std::string out;
+    for (const auto& b : r.blocks) out += fmt::format("{} unit {}/{}{}\n", b.block, b.unit.pass, b.unit.total, b.failures.empty() ? "" : " failing");
+    return out;
+  }
+};
+
+const std::string kPyTest = "import unittest\n\nclass T(unittest.TestCase):\n";
+
+}  // namespace
+
+TEST_CASE("testing: a block whose tests are in C++ is built and tested with them, whatever else lies in it (T-0022)") {
+  Beside p;
+  const bool python = base::find_in_path("python3") != "python3";
+  p.card("gen", "kind leaf\nfn x() -> int\n");
+  p.file("gen/impl/gen.py", "print(1)\n");
+  p.file("gen/tests/unit/test_x.cpp", "#include <doctest/doctest.h>\nTEST_CASE(\"x\") { CHECK(1 == 2); }\n");
+  auto r = p.run({"gen"});
+  CHECK_MESSAGE(!r.ok, r.text);
+  CHECK(Beside::counts(r) == "gen unit 0/1 failing\n");
+  if (!python) return;
+
+  // Tests of both languages are those of one block: one answer, and it is kept so.
+  p.file("gen/tests/unit/test_s.py", kPyTest + "    def test_s(self):\n        pass\n");
+  for (const bool alone : {true, false}) {
+    r = p.run(alone ? std::vector<std::string>{"gen"} : std::vector<std::string>{});
+    CHECK_MESSAGE(!r.ok, r.text);
+    CHECK(Beside::counts(r) == "gen unit 1/2 failing\n");
+    CHECK_MESSAGE(base::contains(r.text, "tests gen unit 1/2"), r.text);
+    const auto kept = project::StateStore(p.d.path()).load();
+    REQUIRE(kept);
+    REQUIRE(kept->tests.contains("gen"));
+    CHECK(kept->tests.at("gen").unit.pass == 1);
+    CHECK(kept->tests.at("gen").unit.total == 2);
+  }
+
+  // The card says Python, its C++ does not make the Python tests somebody else's.
+  p.card("mixed", "kind leaf\nlang python\nfn y() -> int\n");
+  p.file("mixed/api/mixed.hpp", "#pragma once\nnamespace mixed { int y(); }\n");
+  p.file("mixed/impl/mixed.cpp", "#include \"mixed.hpp\"\nnamespace mixed { int y() { return 1; } }\n");
+  p.file("mixed/tests/unit/test_y.cpp", "#include <doctest/doctest.h>\nTEST_CASE(\"y\") { CHECK(1 == 1); }\n");
+  p.file("mixed/tests/unit/test_t.py", kPyTest + "    def test_t(self):\n        self.assertEqual(1, 2)\n");
+  r = p.run({"mixed"});
+  CHECK(Beside::counts(r) == "mixed unit 1/2 failing\n");
+
+  // A group of blocks in Python waits for no C++: another block does not compile.
+  p.card("tools", "kind group\n");
+  p.card("tools/make", "kind leaf\n");
+  p.file("tools/make/make.py", "x = 1\n");
+  p.file("tools/make/tests/unit/test_make.py", kPyTest + "    def test_m(self):\n        pass\n");
+  p.card("tools/later", "kind leaf\nlang python\n");  // nothing is written of it yet
+  p.file("gen/impl/gen.cpp", "#include \"gone.hpp\"\n");
+  r = p.run({"tools"});
+  CHECK_MESSAGE(r.ok, r.text);
+  CHECK(Beside::counts(r) == "tools.make unit 1/1\n");
+  // Asked together with the broken one it was not built, and did not fail to build either.
+  r = p.run({"gen", "tools.make"});
+  CHECK_FALSE(r.build_ok);
+  const auto kept = project::StateStore(p.d.path()).load();
+  REQUIRE(kept);
+  CHECK(kept->tests.at("gen").build_failed);
+  CHECK_FALSE(kept->tests.at("tools.make").build_failed);
+}
+
+TEST_CASE("testing: beside C++ the numbers are those of the runner, not what the tests print, and what did not run did not pass (T-0022)") {
+  Beside p;
+  if (base::find_in_path("python3") != "python3") {
+    p.card("cache", "kind leaf\n");
+    p.file("cache/cache.py", "x = 1\n");
+    const std::string at = "cache/tests/unit/test_cache.py";
+    const std::string two = "    def test_a(self):\n        self.assertEqual(1, 2)\n\n    def test_b(self):\n        pass\n";
+    p.file(at, "import atexit\natexit.register(lambda: print('40 passed'))\n" + kPyTest + two);
+    auto r = p.run({"cache"});
+    CHECK_MESSAGE(!r.ok, r.text);
+    CHECK(Beside::counts(r) == "cache unit 1/2 failing\n");
+    // ctest in any dress knows nothing of these.
+    for (const char* c : {"ctest --test-dir build; echo done", "ctest --test-dir build | cat", "timeout 50 ctest --test-dir build", "cmake --build build && ctest || true"}) {
+      p.cfg.test_command = c;
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/2 failing\n", c << "\n" << r.text);
+    }
+    p.cfg.test_command.clear();
+
+    p.file(at, kPyTest + "    @unittest.skip('later')\n    def test_a(self):\n        pass\n");
+    r = p.run({"cache"});
+    CHECK_MESSAGE(r.untested, r.text);
+    CHECK(Beside::counts(r).empty());
+    CHECK_MESSAGE(base::contains(r.text, "NOT TESTED: cache"), r.text);
+    CHECK_MESSAGE(base::contains(r.text, "skipped"), r.text);
+
+    if (base::find_in_path("pytest") == "pytest") {  // Karkas' own runner always says its sum
+      p.file(at, "import os\n" + kPyTest + "    def test_a(self):\n        os._exit(0)\n\n    def test_b(self):\n        self.assertEqual(1, 2)\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(!r.ok, r.text);
+      CHECK(Beside::counts(r) == "cache unit 0/1 failing\n");
+    }
+#ifndef _WIN32
+    std::filesystem::remove(p.d / ("blocks/" + at));
+    p.file("cache/tests/unit/test_it's.py", kPyTest + two);
+    r = p.run({"cache"});
+    CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/2 failing\n", r.text);
+#endif
+  }
+  if (base::find_in_path("node") != "node") {
+    p.card("page", "kind leaf\n");
+    p.file("page/page.js", "module.exports = {};\n");
+    const std::string at = "page/tests/unit/page.test.js", head = "const { test } = require('node:test');\n";
+    p.file(at, head + "test('a', () => console.log('12 passed in 1s'));\ntest('b', () => { throw new Error('no'); });\n");
+    auto r = p.run({"page"});
+    CHECK_MESSAGE(Beside::counts(r) == "page unit 1/2 failing\n", r.text);
+    p.file(at, head + "test('a', { skip: true }, () => {});\n");
+    r = p.run({"page"});
+    CHECK_MESSAGE(r.untested, r.text);
+    CHECK_MESSAGE(base::contains(r.text, "NOT TESTED: page"), r.text);
+  }
+}
+
 TEST_CASE("testing: the check of the whole project goes on after errors, names the broken blocks and runs the tests of the others (ADR 0085)") {
   test::TempDir d{"whole"};
   test::write(d / "project.ksl", "@project three\nlang    cpp\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");

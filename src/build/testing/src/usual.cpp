@@ -41,6 +41,13 @@ std::optional<std::vector<Word>> words_of(std::string_view command) {
     if (!open) out.push_back({"", i, i});
     open = true;
     out.back().to = i + 1;
+#ifndef _WIN32
+    if (quote == 0 && command.substr(i).starts_with("\\'")) {  // as shell_quote writes a quote
+      out.back().text += '\'';
+      out.back().to = ++i + 1;
+      continue;
+    }
+#endif
     if (c == quote) quote = 0;
     else if (quote == 0 && (c == '"' || c == '\'')) quote = c;
     else out.back().text += c;
@@ -181,6 +188,23 @@ bool ends_in_ctest(const std::string& command) {
   if (!words) return false;
   const auto first = std::ranges::find_if(*words, [](const Word& w) { return !base::contains(w.text, "="); });  // NAME=value goes before it
   return first != words->end() && program_of(first->text) == "ctest";
+}
+
+bool only_ctest(const std::string& command) {
+  static constexpr std::array kRunNoTests{"cmake", "ninja", "make", "echo", "printf", "true", "false", "cat", "tee", "head", "tail", "grep", "cd", "exit", "export", "set", "sleep", "mkdir", "rm"};
+  bool any = false;
+  std::size_t from = 0;
+  for (std::size_t i = 0; i <= command.size(); ++i) {
+    if (i < command.size() && !std::string_view("&|;\n").contains(command[i])) continue;
+    const auto words = words_of(std::string_view(command).substr(from, i - from));
+    from = i + 1;
+    if (!words) return false;
+    const auto first = std::ranges::find_if(*words, [](const Word& w) { return !base::contains(w.text, "="); });
+    if (first == words->end()) continue;
+    if (std::any_of(first, words->end(), [](const Word& w) { return program_of(w.text) == "ctest"; })) any = true;  // timeout 50 ctest
+    else if (!std::ranges::contains(kRunNoTests, program_of(first->text))) return false;
+  }
+  return any;
 }
 
 bool names_test(const std::string& path) {

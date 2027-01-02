@@ -42,11 +42,12 @@ inv     beside C++ the tests of blocks in other languages run too, or it is said
 part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=9fda2c56a635bf60 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
 part    test_run code=fe73cb0d72c57401 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
-part    own code=e0dea0acf165c71d own.cpp own.hpp
+part    own code=c57f7e1f3c5a8300 own.cpp own.hpp
 part    check code=ed63c9f48bc8ee70 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
-part    usual code=3f5510e0a241c9ff usual.cpp usual.hpp commands.hpp
+part    usual code=c1d637ec44a79e7d usual.cpp usual.hpp commands.hpp
 part    idle code=3a9e0efb9bcde009 idle_tests.cpp idle_tests.hpp
-give    run.G1 computes(run_target) ev=run_target,take_file,entry_script at=7ac710e3ef76839d
+part    beside code=4483e434baf70252 beside.cpp beside.hpp
+give    run.G1 computes(run_target) ev=run_target,take_file,entry_script at=a7902c97b5ac79b8
 give    run.G2 orders(built_program) ev=program_candidates at=97b2c470423e26c3
 give    run.G3 sets(built_program, project_config) ev=adopt_sole_program at=7031678cd2cbd9c2
 give    run.G4 reports(run_target, reader) ev=run_target_help at=f1eb49bef507c618
@@ -57,13 +58,15 @@ give    test_run.G2 computes(regression_plan) ev=regression_plan at=ce71a92c9893
 give    test_run.G3 builds(built_program) ev=TestService::build_program at=22cf3b872dec5929
 give    own.G1 computes(block_tests) ev=OwnTests::alone,OwnTests::by_block_command,OwnTests::by_labels,OwnTests::by_files,OwnTests::labelled,OwnTests::tests_of at=b05599a67eaf249c
 give    own.G2 computes(failed_block) ev=OwnTests::failed at=505cd39facbdc816
-give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=c14b1e9580ba5b8a
-give    check.G2 runs(plain_test) ev=no_pytest,TestService::check at=2c408b0d33a315aa
+give    check.G1 runs(project_tests) ev=TestService::check,TestService::check_project at=84546765d6845018
+give    check.G2 runs(plain_test) ev=no_pytest,TestService::check at=cf9ec98e88957ce4
 give    check.G3 computes(failed_block) ev=failed_tests_by_block at=d0e2bfbd22d0f2b7
 give    check.G4 reports(test_failure, reader) ev=compress_test_output at=3cbdf26982d12e2a
 give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=5efe391ab9f4ec01
 give    usual.G2 computes(narrowed_command) ev=tests_in,options_of at=160e91e45846053d
 give    idle.G1 computes(idle_test) ev=left_out,checks_something at=e00c3ad130d54ac5
+give    beside.G1 runs(project_tests) ev=tests_beside at=8b504e5f264817e2
+give    beside.G2 computes(block_tests) ev=counted,join_tests at=00a82662a1cf1740
 need    run.A1 stores(project_config) by=project.config
 need    build_and_test.A1 runs(project_tests)
 need    build_and_test.A2 stores(project_config) by=project.config
@@ -75,3 +78,5 @@ need    check.A2 stores(project_config) by=project.config
 need    check.A3 computes(block_tests)
 need    usual.A1 stores(project_config) by=project.config
 need    idle.A1 reads(compile_command)
+need    beside.A1 computes(narrowed_command)
+need    beside.A2 stores(project_config) by=project.config

@@ -35,10 +35,10 @@ inv     what was measured counts for the files it was measured on
 inv     a node whose example fails or does not end is not believed
 inv     a new version is tried by the tests and the examples of every block that takes it, also through others
 inv     the example of a kit runs with the real blocks, a new version of one of them is tried by it too
-part    proving code=1e3801e4b9860ebd
-give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=1c3d71b6cdd9db06
+part    proving code=e227f4761dd8e250
+give    proving.G1 measures(kill_rate) ev=Verified::noticed,verify at=25999827434b5f3b
 give    proving.G2 writes(kill_rate) ev=keep at=da2e80ac7cb25ebc
-give    proving.G3 reports(kill_rate, reader) ev=to_text at=20fd43e3b0aeeb93
+give    proving.G3 reports(kill_rate, reader) ev=to_text at=0b5e76b5a141615e
 need    proving.A1 verifies(node)
 need    proving.A2 writes(laid_code)
 need    proving.A3 measures(test_run)

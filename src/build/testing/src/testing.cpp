@@ -475,7 +475,7 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
   auto files = analysis::collect_code_files(*schema);
-  const bool no_cpp = !own && all_beside(files, blocks);  // CMake would build everything: no target is theirs
+  const bool no_cpp = !own && all_beside(*schema, files, blocks);  // CMake would build everything: no target is theirs
   auto b = no_cpp ? Result<BuildResult>(BuildResult{true, false, "", "", "nothing to build", {}})
            : no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
            : own && !own_command.empty() ? build_command(own_command, root_, patience())
@@ -535,6 +535,7 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
       const auto* blk = schema->find(id);
       if (blk == nullptr || !blk->has_code()) continue;
       if (own && !out.broken.empty() && !std::ranges::contains(out.broken, id)) continue;  // it compiles, others do not
+      if (!own && all_beside(*schema, files, {id})) continue;  // nothing of it was built
       project::TestResult r;
       r.block = id;
       r.code_hash = analysis::block_test_hash(*schema, files, id);
@@ -578,20 +579,22 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
   if (!t) return std::unexpected(t.error());
   auto others = t->cut.empty() ? tests_beside(*schema, cfg(), files, blocks, patience()) : Result<BesideTests>(BesideTests{});
   if (!others) return std::unexpected(others.error());
-  if (!others->blocks.empty() || !others->unknown.empty()) {
+  const bool left_out = !others->unknown.empty() || !others->skipped.empty();
+  join_tests(t->blocks, others->blocks);
+  if (!others->blocks.empty() || left_out) {
     if (t->blocks.empty()) t->text.clear();  // "none found" was said of C++ alone
-    if (!others->blocks.empty()) t->text += summarize(others->blocks) + others->log;
+    else t->text = summarize(t->blocks) + others->log;
     if (!others->unknown.empty()) {
       t->text += fmt::format("NOT TESTED: {}. Nobody knows how their tests run: [test] command in karkas.toml can say it\n", base::join(others->unknown, ", "));
     }
+    if (!others->skipped.empty()) t->text += fmt::format("NOT TESTED: {}. All their tests are skipped\n", base::join(others->skipped, ", "));
   } else if (no_cpp) {
     t->text = "tests none found\n";
   }
   t->ok = t->ok && others->ok();
   if (t->cut.empty()) t->cut = others->cut;
-  t->blocks.insert(t->blocks.end(), others->blocks.begin(), others->blocks.end());
   out.blocks = t->blocks;
-  out.untested = t->ok && t->blocks.empty() && (no_cpp || !others->unknown.empty());
+  out.untested = t->ok && t->blocks.empty() && (no_cpp || left_out);
   out.cut = t->cut;
   out.alone = !blocks.empty();
   // The program of a broken block is an old one or none: its results say nothing.

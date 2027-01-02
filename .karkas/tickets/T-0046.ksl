@@ -1,0 +1,8 @@
+@ticket T-0046
+kind    bug
+origin  agent
+status  open
+symptom The reader of languages without a grammar loses calls and the next functions behind some strings and regular expressions of JavaScript, Go, Rust, Swift and C#
+fact    found at analysis.facts
+fact    evidence A second reader, 2027-01-02, on c53c3d8 and the same on 7803d49: JS `if (x) /a"b{/.test(y); g();`, `while (x) /"{/.test(y)`, `} /"{/` and a line that begins with /"{/ : the slash behind ) or } is read as a division (regex_end in src/project/model/src/lang.cpp), the quote opens a string, g and the next function are lost. JS `"a" / g(x) / 2`: g is no call (code_with_values in src/analysis/facts/src/lexical.cpp). Go: the rune '`' opens a raw string to the end of the file. Rust: the char '"' and a string over several lines with { in it; Swift """ and C# """ with quotes inside: the rest of the line or of the file is lost.
+fact    block analysis.facts

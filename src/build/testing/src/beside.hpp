@@ -14,6 +14,7 @@ struct BesideTests {
   std::vector<BlockTests> blocks;     // of those that have such tests, sorted
   std::string log;                    // what the tests that failed wrote, in a few lines
   std::vector<std::string> unknown;   // blocks whose tests nobody knows how to run, sorted
+  std::vector<std::string> skipped;   // blocks whose tests all said that they are to be left out, sorted
   std::string cut;                    // as in TestRun
   [[nodiscard]] bool ok() const;
 };
@@ -22,7 +23,10 @@ struct BesideTests {
 Result<BesideTests> tests_beside(const project::Schema& schema, const project::Config& cfg, const std::vector<analysis::CodeFile>& files,
                                  const std::vector<std::string>& asked, const Patience& patience);
 
-// All the code of these blocks is in other languages than C and C++: CMake has nothing to build for them.
-bool all_beside(const std::vector<analysis::CodeFile>& files, const std::vector<std::string>& blocks);
+// All these blocks, and those inside them, are in other languages than C and C++ with all they have: CMake has nothing to build for them.
+bool all_beside(const project::Schema& schema, const std::vector<analysis::CodeFile>& files, const std::vector<std::string>& blocks);
+
+// The results of `more` added to `into`: a block with tests in two languages has one answer.
+void join_tests(std::vector<BlockTests>& into, const std::vector<BlockTests>& more);
 
 }  // namespace kk::build

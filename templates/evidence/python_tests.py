@@ -16,6 +16,7 @@ import io
 import os
 import sys
 import threading
+import time
 import traceback
 import unittest
 
@@ -93,8 +94,15 @@ class NeedsPytest(Exception):
     """A test that takes something pytest hands it."""
 
 
+class Skipped(Exception):
+    """A test that says it is to be left out."""
+
+
 def run_case(case):
-    return unittest.TextTestRunner(stream=sys.stdout, verbosity=0).run(case).wasSuccessful()
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=0).run(case)
+    if result.skipped and result.wasSuccessful():
+        raise Skipped
+    return result.wasSuccessful()
 
 
 def run_function(function):
@@ -105,7 +113,7 @@ def run_function(function):
         function()
         return True
     except unittest.SkipTest:
-        return True
+        raise Skipped from None
     except (Exception, SystemExit):
         traceback.print_exc(file=sys.stdout)
         return False
@@ -215,6 +223,8 @@ def run(test, out):
         else:
             path = test.split("::")[0]
             passed = dict(cases(path, load(path)))[test]()
+    except Skipped:
+        passed = True
     except Exception:
         traceback.print_exc(file=sys.stdout)
         passed = False
@@ -258,7 +268,7 @@ def why(said):
 def run_all(args):
     sys.dont_write_bytecode = True  # Python knows a compiled file by the second and the size of its source: a small repair is neither
     args = meant(args)
-    passed, failed, left_out = 0, [], []
+    passed, skipped, failed, left_out, begun = 0, 0, [], [], time.perf_counter()
     for path in test_files():
         if args and not any(p in (".", path) or path.startswith(p + "/") for p, _ in args):
             continue
@@ -281,6 +291,9 @@ def run_all(args):
             except NeedsPytest as e:
                 left_out.append(f"{name} - needs pytest ({e})")
                 continue
+            except Skipped:
+                skipped += 1
+                continue
             finally:
                 os.chdir(ROOT)  # a test may have gone elsewhere
             if fine:
@@ -290,9 +303,9 @@ def run_all(args):
             failed.append(f"FAILED {name} - {why(said.getvalue())}")
     for line in failed + [f"ERROR {x}" for x in left_out]:
         print(line)
-    counted = [(passed, "passed"), (len(failed), "failed"), (len(left_out), "not run")]
-    print(", ".join(f"{n} {word}" for n, word in counted if n) or "no tests ran")
-    return 1 if failed or left_out else 0 if passed else 5  # as pytest: 5 when there are none
+    counted = [(passed, "passed"), (len(failed), "failed"), (len(left_out), "not run"), (skipped, "skipped")]
+    print((", ".join(f"{n} {word}" for n, word in counted if n) or "no tests ran") + f" in {time.perf_counter() - begun:.2f}s")
+    return 1 if failed or left_out else 0 if passed or skipped else 5  # as pytest: 5 when there are none
 
 
 def names():

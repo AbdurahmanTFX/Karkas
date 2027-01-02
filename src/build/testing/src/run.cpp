@@ -140,6 +140,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
       break;
     }
   }
+  const bool flat = entry != nullptr && project::flat_block(schema.project, *entry);
   std::string why_not;
   const bool own_build = analysis::has_own_cmake(root) || !cfg.build_command.empty() || (project::project_has_cpp(schema.project) && !analysis::built_by_cmake(schema.project));
   if (own_build) {
@@ -163,7 +164,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
     } else {
       why_not = fmt::format("the project is a page and the entry block {} has none yet (karkas implement writes it)", entry->id);
     }
-  } else if (project::flat_blocks(schema.project)) {
+  } else if (flat) {
     std::vector<std::string> files;
     for (const auto& f : project::flat_block_files(schema, *entry)) files.push_back(base::rel_str(root, f));
     t.generated = entry_script(files, entry->id);
@@ -206,7 +207,7 @@ RunTarget run_target(const project::Schema& schema, const project::Config& cfg, 
     t.error = "nothing to run: " + why_not + "; name the program in karkas.toml as [project] run_command";
     return t;
   }
-  if (project::flat_blocks(schema.project) && take_file(t, root, t.generated, args)) return t;
+  if (flat && take_file(t, root, t.generated, args)) return t;
   t.argv = {(root / t.generated).string()};
   t.argv.insert(t.argv.end(), args.begin(), args.end());
   t.shown = t.generated;
