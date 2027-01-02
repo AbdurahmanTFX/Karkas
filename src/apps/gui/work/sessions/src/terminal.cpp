@@ -3,15 +3,18 @@
 #include <vterm.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <deque>
-#include <vector>
 #include <utility>
+#include <vector>
 
 namespace kk::gui {
 
 namespace {
 
 constexpr std::size_t kScrollback = 5000;  // lines kept above the screen
+constexpr std::size_t kSequence = 1 << 16;  // an escape sequence longer than this is not read
+constexpr int kLeastCols = 2;              // libvterm (0.3.3) writes the right half of a wide character behind a single column
 
 std::uint32_t pack(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
   return 0xFF000000u | (static_cast<std::uint32_t>(b) << 16) | (static_cast<std::uint32_t>(g) << 8) | r;
@@ -52,7 +55,11 @@ struct Terminal::Impl {
   std::string out;
   std::deque<std::vector<TermCell>> back;  // the scrollback, the newest line last
   bool keep_back = false;                  // a resize in two steps: the scrollback gives no line back
-  bool after_esc = false;                  // the last byte of the program was ESC
+  std::string sequence;                    // an escape sequence that is not complete yet, from its ESC on
+  bool too_long = false;                   // it is, and some of it is lost
+  std::string glyph;                       // the last bytes of text: the last character ends them
+  bool c1_lead = false;                    // the last byte of the program may begin a control character, C2 80 to C2 9F
+  bool margins = false;                    // the program has set a part of the screen that scrolls by itself
   VTermPos cursor{0, 0};
   bool cursor_on = true;
   bool alt = false;
@@ -208,22 +215,123 @@ struct Terminal::Impl {
   }
 
   void write(std::string_view bytes) { vterm_input_write(vt, bytes.data(), bytes.size()); }
-  // What a program wrote, up to each ESC 8. That brings back a cursor saved before, maybe on a larger screen: libvterm
-  // (0.3.3) puts it where no cell is, writes there and ends the program at the next resize.
+  void go(VTermPos at) { write("\x1b[" + std::to_string(at.row + 1) + ";" + std::to_string(at.col + 1) + "H"); }
+  // ESC 8 and CSI ? 1049 l bring back a cursor saved before, maybe on a larger screen: libvterm (0.3.3) puts it where no
+  // cell is, writes there and ends the program at the next resize.
+  void keep_cursor() {
+    const VTermPos at = cursor_at();
+    const VTermPos in{std::clamp(at.row, 0, rows - 1), std::clamp(at.col, 0, cols - 1)};
+    if (at.row != in.row || at.col != in.col) go(in);
+    cursor = in;  // of a cursor it moves back by itself it tells the place before that
+  }
+
+  // What a program wrote, in pieces of text and whole escape sequences: some of these libvterm (0.3.3) does not survive.
   void feed(std::string_view bytes) {
-    while (!bytes.empty()) {
-      std::size_t end = bytes.size();
-      if (after_esc && bytes.front() == '8') end = 1;  // its ESC came before
-      else if (const auto at = bytes.find("\x1b""8"); at != std::string_view::npos) end = at + 2;
-      const auto part = bytes.substr(0, end);
-      write(part);
-      after_esc = part.back() == '\x1b';
-      bytes.remove_prefix(end);
-      const VTermPos at = cursor_at();
-      if (at.row >= rows || at.col >= cols) {
-        write("\x1b[" + std::to_string(std::min(at.row, rows - 1) + 1) + ";" + std::to_string(std::min(at.col, cols - 1) + 1) + "H");
+    std::string text;
+    const auto flush = [&] {
+      if (text.empty()) return;
+      write(text);
+      text.clear();
+      keep_cursor();
+    };
+    for (const char c : bytes) {
+      const auto u = static_cast<unsigned char>(c);
+      if (c1_lead) {
+        c1_lead = false;
+        if (u >= 0x80 && u < 0xA0) continue;  // a control character: it has no width, libvterm takes -1 for it
+        if (u >= 0xA0 && u < 0xC0) {
+          say(text, '\xC2');
+          say(text, c);
+          continue;
+        }
+        for (const char part : std::string_view("\xEF\xBF\xBD")) say(text, part);  // U+FFFD, and no half of a character: what comes later would go on with it
+      }
+      if (u == 0x1B && in_string()) {
+        sequence += c;  // ESC \ ends it
+      } else if (u == 0x1B) {
+        flush();
+        sequence = c;
+      } else if (sequence.empty()) {
+        if (u == 0xC2) c1_lead = true;
+        else say(text, c);
+      } else if (u == 0x18 || u == 0x1A) {  // it is called off
+        sequence.clear();
+      } else if (u < 0x20 && !(u == 0x07 && in_string())) {  // it is obeyed inside of a sequence too
+        write(std::string_view(&c, 1));
+      } else if (u != 0x7F && (u < 0x80 || in_string() || sequence.starts_with("\x1b["))) {  // others say nothing behind an ESC
+        if (sequence.ends_with('\x1b') && c != '\\') sequence = '\x1b';  // another sequence, and the string before it is called off
+        if (sequence == "\x1b") too_long = false;
+        if (sequence.size() > kSequence) {
+          sequence.resize(2);
+          too_long = true;
+        }
+        sequence += c;
+        if (!complete(c)) continue;
+        const auto whole = std::exchange(sequence, std::string());
+        if (!too_long) obey(whole);
+        keep_cursor();
       }
     }
+    flush();
+  }
+
+  void say(std::string& text, char c) {
+    text += c;
+    const auto u = static_cast<unsigned char>(c);
+    if (u < 0x20 || u == 0x7F) return;
+    glyph += c;
+    if (glyph.size() > 8) glyph.erase(0, glyph.size() - 4);
+  }
+
+  // ESC ] 0 ; title BEL: what follows is a string, up to BEL or ESC \.
+  [[nodiscard]] bool in_string() const { return sequence.size() > 1 && std::string_view("]PX^_").contains(sequence[1]); }
+  // Does `c`, its last byte, end the sequence? ESC [ 1 ; 2 H, ESC ( 0, ESC 7.
+  [[nodiscard]] bool complete(char c) const {
+    if (in_string()) return sequence.size() > 2 && (c == '\x07' || sequence.ends_with("\x1b\\"));
+    if (sequence.size() > 1 && sequence[1] == '[') return sequence.size() > 2 && c >= 0x40;
+    return static_cast<unsigned char>(c) >= 0x30;
+  }
+
+  // The last character with its bytes; "" where there is none, or it is not whole.
+  [[nodiscard]] std::string last_character() const {
+    std::size_t at = glyph.size();
+    while (at > 0 && (static_cast<unsigned char>(glyph[at - 1]) & 0xC0) == 0x80) --at;
+    if (at == 0) return {};
+    const auto lead = static_cast<unsigned char>(glyph[--at]);
+    const std::size_t size = lead < 0x80 ? 1 : lead < 0xC2 ? 0 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead < 0xF5 ? 4 : 0;
+    return size == glyph.size() - at ? glyph.substr(at) : std::string();
+  }
+
+  void obey(const std::string& whole) {
+    const bool csi = whole.starts_with("\x1b[");
+    const bool plain = csi && whole.find_first_not_of("0123456789;:", 2) == whole.size() - 1;  // no ? before, no blank at the end
+    if (plain && whole.back() == 'b') {
+      // The last character once more, so many times. libvterm never ends where the last one has no width, or there was none.
+      const auto times = std::clamp(std::atoi(whole.c_str() + 2), 1, rows * cols);
+      const auto one = last_character();
+      std::string all;
+      for (int i = 0; i < times; ++i) all += one;
+      if (!all.empty()) write(all);
+      return;
+    }
+    if (plain && (whole.back() == 'r' || whole.back() == 's')) margins = true;
+    if (alt && whole == "\x1b""c") write("\x1b[?1049l");  // a reset leaves the full-screen program's screen shown, and the marks of wrapped lines are read from the other one
+    if (alt && whole == "\x1b[!p") {                       // the same; but this one does not leave that screen
+      const auto at = cursor_at();
+      write("\x1b[r\x1b[s\x1b[?6l\x1b[?69l\x1b[4l\x1b[20l\x1b[?7h\x1b[?1l\x1b[?25h\x1b[?2004l\x1b[?1000l\x1b[?1004l\x1b>\x1b[m\x1b(B\x1b)B\x0f");
+      go(at);
+      return;
+    }
+    write(whole);
+  }
+
+  // A part of the screen that scrolls by itself ends at a new size, as in xterm: libvterm (0.3.3) keeps its first row, which
+  // may lie below the last one then, and writes over memory that is not the screen's.
+  void drop_margins() {
+    if (!std::exchange(margins, false)) return;
+    const auto at = cursor_at();
+    write("\x1b[r\x1b[s");
+    go(at);
   }
 
   // libvterm (0.3.3) ends the program when the line of the cursor outgrows the screen and the cursor is in its last row:
@@ -268,7 +376,7 @@ const VTermScreenCallbacks& callbacks() {
 
 Terminal::Terminal(int rows, int cols) : d_(std::make_unique<Impl>()) {
   d_->rows = std::max(1, rows);
-  d_->cols = std::max(1, cols);
+  d_->cols = std::max(kLeastCols, cols);
   d_->vt = vterm_new(d_->rows, d_->cols);
   vterm_set_utf8(d_->vt, 1);
   vterm_output_set_callback(d_->vt, &Impl::on_output, d_.get());
@@ -355,8 +463,9 @@ void Terminal::mouse_button(int button, bool pressed, TermMods m) { vterm_mouse_
 
 void Terminal::set_size(int rows, int cols) {
   rows = std::max(1, rows);
-  cols = std::max(1, cols);
+  cols = std::max(kLeastCols, cols);
   if (rows == d_->rows && cols == d_->cols) return;
+  d_->drop_margins();
   if (d_->outgrows(rows, cols)) d_->resize_outgrown(rows, cols);
   else d_->set_size(rows, cols);
   vterm_screen_flush_damage(d_->screen);

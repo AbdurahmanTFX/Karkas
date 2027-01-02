@@ -129,6 +129,81 @@ TEST_CASE("terminal: a cursor saved on a larger screen comes back inside this on
   CHECK(t.text(0, 0, 5, 31).find("abcde") != std::string::npos);
 }
 
+// Each of these ended the window, or stopped it for good, in libvterm 0.3.3 (T-0017).
+TEST_CASE("terminal: a part that scrolls by itself ends where the terminal is made lower than it") {
+  gui::Terminal t(20, 80);
+  t.feed("first\x1b[12;18r\x1b[18;1H$ ");
+  t.set_size(6, 80);
+  CHECK(t.cursor_row() == 5);
+  CHECK(t.cursor_col() == 2);
+  for (int i = 1; i <= 5; ++i) t.feed("\r\nline " + std::to_string(i));
+  CHECK(t.text(0, 0, 5, 79) == "$\nline 1\nline 2\nline 3\nline 4\nline 5");
+  t.feed("\x1b[2;4r");
+  t.set_size(8, 80);
+  t.feed("\x1b[8;1H\r\nlast");  // the whole screen scrolls again
+  CHECK(t.text(7, 0, 7, 79) == "last");
+  CHECK(t.text(6, 0, 6, 79) == "line 5");
+}
+
+TEST_CASE("terminal: a reset inside of a full-screen program") {
+  gui::Terminal t(6, 60);
+  t.feed("shell\r\n\x1b[?1049h");
+  SUBCASE("a full one leaves it") {
+    t.feed("\x1b""c");
+    CHECK_FALSE(t.alt_screen());
+    CHECK(t.cursor_row() == 0);
+  }
+  SUBCASE("a soft one does not") {
+    t.feed("\x1b[2;5Hvi\x1b[?25l\x1b[!p");
+    CHECK(t.alt_screen());
+    CHECK(t.cursor_visible());
+    CHECK(t.cursor_row() == 1);
+    CHECK(t.cursor_col() == 6);
+  }
+  t.feed(std::string(400, 'x'));
+  for (int cols = 59; cols > 1; --cols) t.set_size(6, cols);
+  t.set_size(6, 60);
+  CHECK(t.text(0, 0, 5, 59).find("xxx") != std::string::npos);
+}
+
+TEST_CASE("terminal: the last character once more, so many times") {
+  const auto shown = [](const std::string& bytes) {
+    gui::Terminal t(4, 10);
+    t.feed(bytes);
+    return t.text(0, 0, 3, 9);
+  };
+  CHECK(shown("\x1b[5b") == "\n\n\n");  // none before it
+  CHECK(shown("\x1b\x81[b") == "\n\n\n");
+  CHECK(shown("a\x1b[5bc") == "aaaaaac\n\n\n");
+  CHECK(shown("a\x1b[bc") == "aac\n\n\n");
+  CHECK(shown("\xe2\x94\x80\x1b[3b") == "────\n\n\n");
+  CHECK(shown("a\x1b[2;2H\xcc\x81\x1b[3b").starts_with("a\n"));  // a mark without a letter has no width
+  CHECK(shown("a\x1b[999999999b") == "aaaaaaaaaa\naaaaaaaaaa\naaaaaaaaaa\na");  // one screen of them is enough
+  gui::Terminal t(4, 10);
+  for (const char c : std::string("\xe2\x94\x80\x1b[3b!")) t.feed(std::string(1, c));
+  CHECK(t.text(0, 0, 0, 9) == "────!");
+}
+
+TEST_CASE("terminal: a title that does not end, a cursor from a larger screen, control characters as text") {
+  gui::Terminal t(20, 29);
+  t.feed("\x1b[9;23r\x1b]");  // the sequences of the terminal itself are no part of it
+  t.set_size(3, 20);
+  t.feed("2;a title\x1b\\x\r\n");
+  CHECK(t.title() == "a title");
+  t.feed("\x1b]2;" + std::string(100000, 'y') + "\x1b\\z");  // too long to be one
+  CHECK(t.title() == "a title");
+  CHECK(t.text(0, 0, 1, 19) == "x\nz");
+  t.set_size(20, 30);
+  t.feed("\x1b[20;30H\x1b[?1049h");
+  t.set_size(3, 4);
+  t.feed("\x1b[?1049lab\r\n\xc2\x80\xc2\x9b\xc2\xa9");
+  CHECK(t.text(2, 0, 2, 3) == "©");
+  t.set_size(3, 1);
+  t.feed("\xe5\xad\x97\xe5\xad\x97");  // wide ones have no room in one column
+  t.set_size(3, 30);
+  CHECK(t.cursor_col() < 30);
+}
+
 TEST_CASE("terminal: a full-screen program has its own screen and the scrollback stays") {
   gui::Terminal t(3, 10);
   t.feed("shell\r\n");
