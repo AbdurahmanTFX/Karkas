@@ -538,10 +538,13 @@ TEST_CASE("mcp mode: a byte that is no UTF-8 in the name of the project or in wh
     project::Config cfg;
     cfg.mcp_launch = "auto";
     const models::RunLauncher l(proj, cfg, false, std::vector<std::string>{"opencode", "codex"});
-    CHECK(json::parse(test::read(l.workdir() / "opencode.json")).is_object());
+    // What a client reads could name only another folder: none is started.
+    CHECK_FALSE(std::filesystem::exists(l.workdir() / "opencode.json", ec));
     auto t = waiting_turn(1);
-    t.client = "codex";
-    CHECK(base::contains(base::join(l.command_for(t), " "), "mcp_servers.karkas.args="));
+    for (const auto* client : {"codex", "opencode"}) {
+      t.client = client;
+      CHECK(l.command_for(t).empty());
+    }
   }
 }
 

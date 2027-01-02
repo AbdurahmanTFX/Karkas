@@ -1,6 +1,7 @@
 // .karkas/library.json: what the library laid into a project (docs/adr/0112).
 #include <fmt/format.h>
 
+#include <charconv>
 #include <nlohmann/json.hpp>
 #include <system_error>
 
@@ -18,6 +19,35 @@ namespace {
 
 fs::path record_file(const fs::path& root) { return root / ".karkas" / "library.json"; }
 std::string sum_of(const std::string& text) { return base::xxh3_hex(base::replace_all(text, "\r\n", "\n")); }  // git may change the ends of lines
+
+// A name that is no UTF-8 cannot stand in JSON: each byte of it that is no ASCII is written as %e9, among `named`.
+constexpr const char* kNamed = "files_named_in_bytes";
+
+bool can_be_json(const std::string& name) { return nlohmann::json::parse(base::dump_json(name)) == name; }
+
+std::string in_bytes(const std::string& name) {
+  std::string out;
+  for (const char c : name) {
+    const auto byte = static_cast<unsigned char>(c);
+    out += byte > 127 || c == '%' ? fmt::format("%{:02x}", byte) : std::string(1, c);
+  }
+  return out;
+}
+
+std::string from_bytes(const std::string& said) {
+  std::string out;
+  for (std::size_t i = 0; i < said.size(); ++i) {
+    unsigned byte = 0;
+    const auto* at = said.data() + i + 1;
+    if (said[i] == '%' && i + 2 < said.size() && std::from_chars(at, at + 2, byte, 16).ptr == at + 2) {
+      out += static_cast<char>(byte);
+      i += 2;
+    } else {
+      out += said[i];
+    }
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -38,8 +68,11 @@ Record read_record(const fs::path& root) {
     if (const auto v = x.find("version"); v != x.end() && v->is_number_integer()) r.version = v->get<int>();
     if (const auto v = x.find("forced"); v != x.end() && v->is_number_integer()) r.forced = v->get<int>();
     if (const auto v = x.find("along"); v != x.end() && v->is_boolean()) r.along = v->get<bool>();
-    if (const auto f = x.find("files"); f != x.end() && f->is_object()) {
-      for (const auto& [path, sum] : f->items()) {
+    for (const auto* list : {"files", kNamed}) {
+      const auto f = x.find(list);
+      if (f == x.end() || !f->is_object()) continue;
+      for (const auto& [said, sum] : f->items()) {
+        const auto path = list == kNamed ? from_bytes(said) : said;
         if (sum.is_string() && base::is_within(root, root / path)) r.files[path] = sum.get<std::string>();
       }
     }
@@ -52,7 +85,11 @@ VoidResult write_record(const fs::path& root, const Record& record) {
   if (record == read_record(root)) return {};
   auto j = nlohmann::json::object();
   for (const auto& [block, r] : record) {
-    j[block] = {{"node", r.node}, {"version", r.version}, {"variant", r.variant}, {"card", r.card}, {"files", r.files}};
+    j[block] = {{"node", r.node}, {"version", r.version}, {"variant", r.variant}, {"card", r.card}, {"files", nlohmann::json::object()}};
+    for (const auto& [path, sum] : r.files) {
+      if (can_be_json(path)) j[block]["files"][path] = sum;
+      else j[block][kNamed][in_bytes(path)] = sum;
+    }
     if (r.along) j[block]["along"] = true;
     if (r.forced != 0) j[block]["forced"] = r.forced;
   }

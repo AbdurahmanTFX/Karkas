@@ -165,6 +165,13 @@ RunLauncher::RunLauncher(fs::path root, project::Config cfg, bool ask, std::opti
   // The session's server says which client it serves (ADR 0056): it takes only the runs meant for that client.
   const json own = {{"type", "stdio"}, {"command", cli_}, {"args", server_args(root_, launch_client(cfg_))}};
   const json servers = {{"mcpServers", {{"karkas", own}}}};
+  // What a client reads is JSON or TOML: of a folder whose name is no UTF-8 it could name only another one.
+  const auto path = json(root_.string());
+  nameable_ = json::parse(base::dump_json(path)) == path;
+  if (!nameable_) {
+    spdlog::warn("launch: no client is started for {}: its name is no UTF-8", base::dump_json(path));
+    return;
+  }
   if (auto r = base::write_file(dir_ / "mcp.json", base::dump_json(servers, 2) + "\n"); !r) spdlog::warn("launch: {}", r.error().message);
   // Launch "auto" (ADR 0076): each turn gets the client it is meant for among those of the project that start here.
   if (cfg_.mcp_launch == "auto") {
@@ -212,7 +219,7 @@ std::string RunLauncher::client_for(const McpTurn& t) const {
 
 std::vector<std::string> RunLauncher::command_for(const McpTurn& t, const std::string& model) const {
   const std::string client = client_for(t);
-  if (client.empty()) return {};
+  if (client.empty() || !nameable_) return {};
   std::string prompt = fmt::format(
       "Serve Karkas run {} to its end: call kk_agent_next(run=\"{}\"), then answer each turn with kk_agent_act until an "
       "answer says the run ended; then stop.",
@@ -524,11 +531,12 @@ void RunLauncher::launch(const McpTurn& t) {
   }();
   auto args = command_for(t, model);
   if (args.empty() || args[0].empty()) {
-    spdlog::warn("launch: empty command for run {} (check [agents] launch / launch_template)", t.run);
+    const auto why = nameable_ ? "its command is empty: check [agents] launch / launch_template" : "the name of the project's folder is no UTF-8: no client can be told it";
+    spdlog::warn("launch: run {} is not started: {}", t.run, why);
     auto& s = sessions_[t.run];
     ++s.launches;
     s.turn = t.id;
-    s.last_words = "its command is empty: check [agents] launch / launch_template";
+    s.last_words = why;
     s.running = false;
     return;
   }

@@ -1381,3 +1381,24 @@ TEST_CASE("lay: a file whose name is no UTF-8 in a block of one's own (T-0035)")
   }
   CHECK(has(read(p.dir / "blocks/cache/caf\xe9.py"), "def more"));
 }
+
+TEST_CASE("renew: files whose names are no UTF-8 are found again by the record (T-0035)") {
+  const Library library;
+  const auto write_all = [&](const std::string& code) {
+    for (const auto* name : {"caf\xe9.py", "caf\xea.py", "100%e9.py"}) {
+      std::ofstream f(library.dir / "steps/python" / name);
+      if (!f) return false;  // this system takes no such name
+      f << code;
+    }
+    return true;
+  };
+  if (!write_all("def more():\n    return 1\n")) return;
+  const Project p("python");
+  (void)took(p, library.open(), {"steps"});
+  library.steps(2);
+  REQUIRE(write_all("def more():\n    return 2\n"));
+  const auto c = library.open();
+  p.apply(planned(p, c, {}, kRenew).diff);
+  CHECK(laid_by(p, c).blocks == std::vector<std::string>{"steps"});
+  for (const auto* name : {"caf\xe9.py", "caf\xea.py", "100%e9.py"}) CHECK(has(read(p.dir / "blocks/steps" / name), "return 2"));
+}

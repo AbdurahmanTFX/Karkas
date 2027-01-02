@@ -128,6 +128,7 @@ class RunLauncher {
   McpQueue queue_;
   bool ask_ = false;
   std::int64_t made_at_ = 0;
+  bool nameable_ = true;  // the path of the project is UTF-8: a client can be told it
   std::filesystem::path dir_;   // <project>/.karkas/mcp/launch
   std::filesystem::path work_;  // the sessions' working folder, outside the project
   std::string cli_;             // the karkas whose `mcp --only-agent` serves the sessions
