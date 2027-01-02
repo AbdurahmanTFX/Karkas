@@ -75,18 +75,20 @@ class Strings {
     const char c = text_[quote];
     const std::string mark(lang_.triple_quotes && text_.substr(quote, 3) == std::string(3, c) ? 3 : 1, c);
     out.from = before(quote);
-    const bool values = depth < kDeepest && holds(out.from, quote);
-    const bool lines = mark.size() == 3 || runs_on(lang_, c);
-    const bool escapes = lang_.id != "bash" || c != '\'';
-    auto i = quote + mark.size();
-    while (i < text_.size() && !starts(i, mark) && (lines || text_[i] != '\n')) {
+    const auto raw = project::raw_string(lang_, text_, quote).second;  // where it is none: `quote`
+    const auto stop = raw > quote ? std::max(text_.rfind(c, raw - 1), quote + 1) : text_.size();
+    const bool values = depth < kDeepest && holds(out.from, quote) && (raw == quote || lang_.id == "csharp");
+    const bool lines = raw > quote || mark.size() == 3 || runs_on(lang_, c);
+    const bool escapes = raw == quote && (lang_.id != "bash" || c != '\'');
+    auto i = quote + (raw > quote ? 1 : mark.size());
+    while (i < stop && (raw > quote || !starts(i, mark)) && (lines || text_[i] != '\n')) {
       if (values && never_closed_ < kNeverClosed && starts(i, syntax_.open)) {
         if (syntax_.format && starts(i, "{{")) {
           i += 2;
           continue;
         }
         const auto from = i + syntax_.open.size() - syntax_.own;
-        if (const auto to = closed(from, lines, depth + 1); to != npos) {
+        if (const auto to = closed(from, lines, depth + 1); to < stop) {
           out.values.emplace_back(from, syntax_.format ? shown(from, to, depth + 1) : to);
           i = to + 1;
           continue;
@@ -94,6 +96,11 @@ class Strings {
         ++never_closed_;
       }
       i += escapes && text_[i] == '\\' ? 2 : 1;
+    }
+    if (raw > quote) {
+      out.end = raw;
+      out.inside = {quote + 1, stop};
+      return out;
     }
     out.end = std::min(starts(i, mark) ? i + mark.size() : i, text_.size());
     out.inside = {std::min(quote + mark.size(), out.end), std::min(i, text_.size())};
@@ -134,7 +141,7 @@ class Strings {
           i = rest ? end : end + 2;
           continue;
         }
-        if (const auto end = regex_end(lang_, text_, i, text_.substr(from, code - from)); end > i) {
+        if (const auto end = project::regex_end(lang_, text_, i, text_.substr(from, code - from)); end > i) {
           i = code = end;
           continue;
         }

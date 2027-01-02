@@ -1,0 +1,8 @@
+@change C-0151
+from    mcp
+reason  T-0031, T-0032: how a regular expression and a raw string end is a rule of the language, and three readers need it (analysis.facts twice, the reader of evidence in project.schema, which lies below it). It goes to the table of the languages.
+status  approved
+--- diff
+~ @block project.model
++ fn      regex_end(lang, text, at, before) -> size_t
++ fn      raw_string(lang, text, quote) -> pair<size_t, size_t>

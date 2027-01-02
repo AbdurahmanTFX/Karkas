@@ -151,8 +151,4 @@ using InsideString = std::function<std::size_t(std::size_t quote, std::string& t
 std::string masked(const project::Language& lang, std::string_view text, bool strings, const InsideString& inside);
 bool runs_on(const project::Language& lang, char quote);  // over the end of the line
 
-// The end of the regular expression of JavaScript that begins with the "/" at `i`, whose quotes open no string; `i` when it divides or closes a
-// tag. `before`: the code up to it without its comments, as far as it is known.
-std::size_t regex_end(const project::Language& lang, std::string_view text, std::size_t i, std::string_view before);
-
 }  // namespace kk::analysis

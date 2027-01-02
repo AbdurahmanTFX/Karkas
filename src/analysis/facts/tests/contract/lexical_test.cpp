@@ -10,6 +10,7 @@
 
 #include "kk/analysis/analyzer.hpp"
 #include "kk/analysis/lexical.hpp"
+#include "kk/base/text.hpp"
 #include "kk/project/lang.hpp"
 
 using namespace kk;
@@ -107,6 +108,35 @@ TEST_CASE("lexical: a quote in a regular expression of JavaScript opens no strin
   CHECK(typed("if (!/'/.test(x) && !!/\"/.test(y)) f('q');") == "if (!/ /.test(x) && !!/ /.test(y)) f(' ');");
   CHECK(typed("return!/'/.test(x);") == "return!/ /.test(x);");
   CHECK(left("return!/'/.test(x);") == "return!/ /.test(x);");
+}
+
+// A string that says each character as it is: a quote, a backslash and the end of a line too.
+TEST_CASE("lexical: a raw string ends where it says so (T-0032)") {
+  const auto code = [](const char* lang, std::string text) {
+    const auto& l = *project::language_by_id(lang);
+    const auto plain = analysis::mask_code(l, text, true);
+    CHECK(plain.size() == text.size());
+    CHECK(std::ranges::count(plain, '\n') == std::ranges::count(text, '\n'));
+    CHECK(analysis::mask_code(l, text, false) == text);  // no comment stands in it
+    CHECK(analysis::code_parts(l, text).code == plain);
+    return base::join(base::split_ws(plain), " ");
+  };
+  CHECK(code("cpp", "auto s = R\"(\nsystem(1) // a \" b\n)\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("cpp", "auto s = u8R\"x(\nsystem(1)\n)\"\n\\)x\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("cpp", "auto s = LR\"(\nsystem(1))\", t = BAR\"x\"; f();\n").ends_with("f();"));
+  CHECK(code("rust", "let s = r#\"\nsystem(1) \" \\\n\"#; f();\n").ends_with("; f();"));
+  CHECK(code("rust", "let s = br\"system\\\"; f();\n").ends_with("\"; f();"));
+  CHECK(code("csharp", "var s = @\"\nsystem(1) \"\"a\"\" \\\"; F();\n").ends_with("\"; F();"));
+  CHECK(code("go", "s := `\nsystem(1) \\`; f()\n").ends_with("`; f()"));
+  CHECK(code("swift", "let s = #\"system \" \\ \"#; f()\n").ends_with("; f()"));
+  // Nothing of it where the letter belongs to a name, or the string is an ordinary one.
+  const auto& cpp = *project::language_by_id("cpp");
+  CHECK(base::contains(analysis::mask_code(cpp, "auto s = BAR\"(a\"; f(); // )\"\n", true), "; f();"));
+  CHECK(base::contains(analysis::mask_code(cpp, "auto s = R\"never closed;\nf();\n", true), "f();"));
+  const std::string sharp = "var s = $@\"a\n{F(1)} \"\"{G(2)}\"\" \\\"; H();\n";
+  std::string values;
+  for (const auto& [from, to] : analysis::code_parts(*project::language_by_id("csharp"), sharp).values) values += sharp.substr(from, to - from) + " ";
+  CHECK(values == "F(1) G(2) ");
 }
 
 TEST_CASE("lexical: a text that opens values and closes none is read in no time (T-0029)") {

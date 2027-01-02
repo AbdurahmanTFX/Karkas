@@ -2,6 +2,7 @@
 // Programming languages Karkas knows (docs/adr/0051): which files are code, how their comments and
 // strings look, and which files are a contract other blocks read. Data only; the analysis of each
 // language lives in kk_code.
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -35,6 +36,12 @@ const std::vector<Language>& languages();
 const Language* language_by_id(std::string_view id);
 // By the file name (extension, ".d.ts" before ".ts"); nullptr when the file is no known code.
 const Language* language_of(const std::filesystem::path& p);
+// Where the regular expression of JavaScript or TypeScript that begins with the "/" at `at` ends, behind its last "/"; `at` where none begins.
+// `before`: what stands before it without comments; behind a value it divides.
+std::size_t regex_end(const Language& lang, std::string_view text, std::size_t at, std::string_view before);
+// A string that says each character as it is, R"x(...)x" of C++, r#"..."# of Rust, @"..." of C#, `...` of Go, #"..."# of Swift, by its first
+// quote: from its first letter to behind its end. Nothing, {quote, quote}, where it is no such one.
+std::pair<std::size_t, std::size_t> raw_string(const Language& lang, std::string_view text, std::size_t quote);
 // A file that only declares: a C/C++ header, a Python stub (.pyi), a TypeScript .d.ts, an OCaml .mli.
 bool is_interface_file(const std::filesystem::path& p);
 // A file other blocks may read as the contract of its block: an interface file, or a file of a

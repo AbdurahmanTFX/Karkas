@@ -15,6 +15,8 @@ fn      parse_claim(text) -> Result<Claim>
 fn      without_formula(b) -> Block
 fn      tests_vouch(own, all) -> bool
 fn      in_own_folders(text, dirs) -> string
+fn      regex_end(lang, text, at, before) -> size_t
+fn      raw_string(lang, text, quote) -> pair<size_t, size_t>
 use     base.os
 use     base.text
 inv     rewriting an unchanged canonical card gives the same bytes
