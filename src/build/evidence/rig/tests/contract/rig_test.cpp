@@ -106,6 +106,44 @@ TEST_CASE("rig: each test of a CMake project says whether it passes and which li
   }
 }
 
+// On Windows a path ends after 260 characters: one that leads to the project twice ends before the name of its file does.
+TEST_CASE("rig: the way to the project stands once in the names of the files a run writes (T-0024)") {
+  test::TempDir dir("rig");
+  small_project(dir.path());
+  // A test that fails, so that its output is seen: what another program has written by its end.
+  test::write(dir / "tests/pop.cpp",
+              "#include <cstdio>\n#include <cstdlib>\n#include <filesystem>\n#ifdef _WIN32\n#define PUSH \"push\"\n#else\n#define PUSH \"./push\"\n#endif\n"
+              "int main() {\n  if (std::system(PUSH) != 0) return 2;\n"
+              "  for (const auto& e : std::filesystem::recursive_directory_iterator(std::getenv(\"GCOV_PREFIX\")))\n"
+              "    if (e.path().extension() == \".gcda\") std::printf(\"wrote %s\\n\", e.path().string().c_str());\n  return 1;\n}\n");
+  auto rig = open(dir.path());
+  built(*rig);
+  const auto r = ran(*rig, "pop");
+  std::vector<std::string> wrote;
+  for (const auto& l : base::split(r.output, '\n')) {
+    if (contains(l, "wrote ") && contains(l, ".gcda")) wrote.push_back(l);
+  }
+  REQUIRE_MESSAGE(wrote.size() == 2, r.output);  // of push.cpp and ring.cpp
+  const auto name = dir.path().filename().string();
+  for (const auto& w : wrote) CHECK_MESSAGE(w.find(name) == w.rfind(name), w);
+}
+
+// The compiler writes the folder's own name, or the one it was opened by: they may be as far from the root as they like (T-0024).
+TEST_CASE("rig: the lines are found too where the project is opened by a link to its folder") {
+  for (const auto& [own, link] : {std::pair("a/b/c/toy", "link"), std::pair("toy", "a/b/c/link")}) {
+    CAPTURE(link);
+    test::TempDir dir("rig");
+    small_project(dir / own);
+    std::error_code ec;
+    fs::create_directories((dir / link).parent_path(), ec);
+    fs::create_directory_symlink(dir / own, dir / link, ec);
+    if (ec) return;  // Windows asks for a right
+    auto rig = open(dir / link);
+    built(*rig);
+    CHECK(lines_of(ran(*rig, "push", true), "src/ring.cpp", 4) == "1 2 3");
+  }
+}
+
 TEST_CASE("rig: a change in the copy is built and undone, a change of the project comes over") {
   test::TempDir dir("rig");
   small_project(dir.path());
