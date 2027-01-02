@@ -1,8 +1,11 @@
 @ticket T-0037
 kind    bug
 origin  agent
-status  open
+status  closed
 symptom karkas review says a file of the block itself is outside of it when its name has a space or letters that are not ASCII; the same of a member's bundle in team mode
 fact    found at src/agents/brief/src/brief.cpp:309
 fact    evidence git status --porcelain and git diff --name-status put such names in quotes and write their bytes as \320\277, and the name is taken as it comes: brief.cpp:309, and src/edit/team/src/team.cpp:232. With -z git gives the names as they are.
 fact    block agents.brief
+--- result
+status  closed
+note    closed by a human

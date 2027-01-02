@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <nlohmann/json.hpp>
 
 #include "kk/base/paths.hpp"
 #include "kk/base/process.hpp"
@@ -82,6 +83,7 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
 
   // Good work: a change inside the member's blocks, the answer to the remark, the ticket closed.
   append(ws / "blocks/dsp/gain/impl/gain.cpp", "// faster\n");
+  REQUIRE(base::write_file(ws / "blocks/dsp/gain/impl/мягкий звук.cpp", "// soft\n"));  // git puts such a name in quotes (T-0037)
   REQUIRE(project::reply_remark(ws, remark->id, "alice", "done in the ramp", "resolved"));
   REQUIRE(project::TicketStore(ws).set_status(ticket->id, project::TicketStatus::Closed));
   git(ws, {"add", "-A"}, "alice");
@@ -94,12 +96,13 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
     auto v = edit::verify_bundle(root, good->first, scratch.path());
     REQUIRE_MESSAGE(v, (v ? "" : v.error().str()));
     CHECK_MESSAGE(v->ok(), edit::verdict_text(*v));
-    CHECK(v->changed.size() == 3);
+    CHECK(v->changed.size() == 4);
     auto commit = edit::accept_bundle(root, *v, scratch.path());
     REQUIRE_MESSAGE(commit, (commit ? "" : commit.error().str()));
   }
   CHECK(git(root, {"log", "-1", "--format=%an", "integration"}) == "alice");
   CHECK(base::contains(git(root, {"show", "integration:blocks/dsp/gain/impl/gain.cpp"}), "// faster"));
+  CHECK(git(root, {"show", "integration:blocks/dsp/gain/impl/мягкий звук.cpp"}) == "// soft");
   CHECK(base::contains(git(root, {"show", "integration:.karkas/remarks/" + remark->id + ".ksl"}), "done in the ramp"));
   CHECK(git(root, {"status", "--porcelain"}).empty());  // the organizer's files and index untouched
   CHECK_FALSE(base::contains(base::read_file(root / "blocks/dsp/gain/impl/gain.cpp").value_or(""), "// faster"));
@@ -120,6 +123,21 @@ TEST_CASE("team: a workspace goes out, the member's work comes back to integrati
   CHECK(base::contains(json, "outside the member's blocks: blocks/mix/hack.cpp"));
   CHECK(base::contains(json, "the boundary of dsp changed"));
   CHECK_FALSE(edit::accept_bundle(root, *v, scratch.path()));
+}
+
+TEST_CASE("team: the verdict is JSON whatever letters the names of the files have (T-0037)") {
+  edit::Verdict v;
+  v.member = "alice";
+  v.changed = {{'A', "a\tb \"c\".cpp"}, {'M', "\xff.cpp"}, {'D', "звук.cpp"}};
+  v.violations = {"outside the member's blocks: a\nb.cpp"};
+  const auto j = nlohmann::json::parse(edit::verdict_json(v), nullptr, false);
+  REQUIRE(j.is_object());
+  CHECK(j["ok"] == false);
+  CHECK(j["member"] == "alice");
+  CHECK(j["errors"] == 0);
+  CHECK(j["changed"] == nlohmann::json{"A a\tb \"c\".cpp", "M \xEF\xBF\xBD.cpp", "D звук.cpp"});
+  CHECK(j["violations"] == nlohmann::json{"outside the member's blocks: a\nb.cpp"});
+  CHECK(j["warnings"] == nlohmann::json::array());
 }
 
 TEST_CASE("team: a member gives part of their blocks on, and the work climbs back to the organizer (ADR 0069)") {

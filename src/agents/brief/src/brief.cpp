@@ -24,6 +24,10 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace kk::agents {
 
@@ -80,11 +84,26 @@ std::string list_lines(const std::vector<std::string>& items, std::size_t max, s
 }
 
 std::string git(const fs::path& root, std::vector<std::string> args, bool* ok = nullptr) {
-  std::vector<std::string> argv = {"git", "-C", root.string()};
+  std::vector<std::string> argv = {"git", "-c", "core.quotePath=false", "-C", root.string()};
   argv.insert(argv.end(), args.begin(), args.end());
   auto r = base::run({argv, root, std::chrono::seconds(30)});
   if (ok != nullptr) *ok = r && r->ok();
   return r ? r->output : std::string();
+}
+
+// What git status --porcelain -z says: "XY name" with a zero behind it, and behind a renamed file the name it had, which is left out.
+// Without -z a name with a blank or with letters that are not ASCII stands in quotes.
+std::vector<std::pair<std::string, std::string>> changes_of(std::string_view status) {
+  while (status.starts_with("warning: ")) status.remove_prefix(std::min(status.find('\n'), status.size() - 1) + 1);  // what it says to the person comes first
+  std::vector<std::pair<std::string, std::string>> out;
+  for (bool was = false; !status.empty();) {
+    const auto one = status.substr(0, status.find('\0'));
+    status.remove_prefix(std::min(one.size() + 1, status.size()));
+    if (std::exchange(was, false) || one.size() < 4) continue;
+    out.emplace_back(base::trim(one.substr(0, 2)), one.substr(3));
+    was = one.substr(0, 2).find_first_of("RC") != std::string_view::npos;
+  }
+  return out;
 }
 
 // Who builds or designs needs numbers, who looks, tests or searches what is known already.
@@ -306,13 +325,7 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
     std::vector<std::string> outside;
     // The project may be a folder of a larger repository: paths come relative to its top.
     auto prefix = std::string(base::trim(git(root, {"rev-parse", "--show-prefix"})));
-    for (const auto& raw : base::split(git(root, {"status", "--porcelain", "--untracked-files=all", "--", "."}), '\n')) {
-      auto l = std::string(base::trim(raw));
-      auto sp = l.find(' ');
-      if (sp == std::string::npos) continue;
-      auto code = l.substr(0, sp);
-      auto path = std::string(base::trim(l.substr(sp)));
-      if (auto arrow = path.find(" -> "); arrow != std::string::npos) path = path.substr(arrow + 4);
+    for (auto& [code, path] : changes_of(git(root, {"status", "--porcelain", "-z", "--untracked-files=all", "--", "."}))) {
       if (!prefix.empty() && path.starts_with(prefix)) path = path.substr(prefix.size());
       auto slash = path.find('/');
       bool in_build = slash != std::string::npos && project::is_build_dir(root / path.substr(0, slash));

@@ -95,6 +95,31 @@ TEST_CASE("review: guarantees, changes inside and outside the block, the diff, i
   CHECK(base::contains(*r, "Accept only if"));
 }
 
+TEST_CASE("review: a file of the block is its own whatever letters its name has (T-0037)") {
+  BriefRig rig;
+  const auto impl = rig.p / "blocks/dsp/chain/impl";
+  test::write(impl / "старый звук.cpp", "// one\n// two\n// three\n");
+  test::write(impl / "мягкий звук.cpp", "// soft\n");
+  git(rig.p.path(), {"init", "-q"});
+  git(rig.p.path(), {"add", "-A"});
+  git(rig.p.path(), {"commit", "-q", "-m", "start"});
+  test::write(impl / "мягкий звук.cpp", "// softer\n");
+  test::write(impl / "a new one.cpp", "// new\n");
+  git(rig.p.path(), {"mv", "blocks/dsp/chain/impl/старый звук.cpp", "blocks/dsp/chain/impl/другой звук.cpp"});
+  test::write(rig.p / "blocks/mix/impl/чужой файл.cpp", "// stray\n");
+  const auto r = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
+  REQUIRE(r);
+  INFO(*r);
+  CHECK(base::contains(*r, "M  blocks/dsp/chain/impl/мягкий звук.cpp\n"));
+  CHECK(base::contains(*r, "?? blocks/dsp/chain/impl/a new one.cpp\n"));
+  CHECK(base::contains(*r, "R  blocks/dsp/chain/impl/другой звук.cpp\n"));
+  CHECK_FALSE(base::contains(*r, "старый звук.cpp\n  "));  // where it was is no change of its own
+  CHECK(base::contains(*r, "Outside this block — justify or undo:\n  blocks/mix/impl/чужой файл.cpp\n"));
+  CHECK(base::contains(*r, "+++ b/blocks/dsp/chain/impl/мягкий звук.cpp"));
+  const auto outside = r->substr(r->find("Outside this block"));
+  CHECK_FALSE(base::contains(outside.substr(0, outside.find("Diff of")), "chain"));
+}
+
 TEST_CASE("brief: the folders of a block are named as the project calls them, with the files in them (T-0019, ADR 0100)") {
   test::FixtureCopy p("wavkit");
   test::give_own_folders(p.path());
