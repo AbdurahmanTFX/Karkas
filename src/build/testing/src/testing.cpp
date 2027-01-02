@@ -12,6 +12,7 @@
 #include <set>
 #include <spdlog/spdlog.h>
 
+#include "beside.hpp"
 #include "commands.hpp"
 #include "compile_commands.hpp"
 #include "idle_tests.hpp"
@@ -39,14 +40,6 @@
 namespace kk::build {
 
 namespace {
-
-// Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;
-// cmd.exe says it in the language of the system.
-bool no_pytest(const std::string& command, const base::RunResult& r) {
-  if (r.ok() || !r.cut.empty() || !base::contains(command, "pytest")) return false;
-  if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
-  return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
-}
 
 // The behaviour tests a tester wrote in this ticket (ADR 0029), for the project's test command: it gets
 // them in KK_TEST_FILES and may run only those, not its whole suite.
@@ -481,7 +474,10 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
   // With its own build command the project builds itself (its presets, its build tree): a configure
   // by Karkas would start a second, full build next to it (ADR 0027). The quicker verify_command, when
   // there is one, checks the agents' work instead of the release build (ADR 0029).
-  auto b = no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
+  auto files = analysis::collect_code_files(*schema);
+  const bool no_cpp = !own && all_beside(files, blocks);  // CMake would build everything: no target is theirs
+  auto b = no_cpp ? Result<BuildResult>(BuildResult{true, false, "", "", "nothing to build", {}})
+           : no_command ? Result<BuildResult>(BuildResult{!cpp, false, cpp ? kNoCommand : "", "", "", {}})
            : own && !own_command.empty() ? build_command(own_command, root_, patience())
                                          : build(bo);
   if (!b) return std::unexpected(b.error());
@@ -502,7 +498,6 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
     out.broken.assign(broken.begin(), broken.end());
   }
   project::StateStore store(root_);
-  auto files = analysis::collect_code_files(*schema);
   std::string note;  // what the build does not say of itself
   if (own_run || (own && cpp && !own_command.empty())) {
     Compiled compiled;
@@ -579,9 +574,24 @@ Result<TestRun> TestService::check(const std::vector<std::string>& asked, Span s
     to.probe_dir = root_ / ".karkas" / "probes";
     to.probe_run = fmt::format("test-{}", base::unix_now());
   }
-  auto t = test(to);
+  auto t = no_cpp ? Result<TestSummary>(TestSummary{.ok = true, .blocks = {}, .text = {}, .log = {}, .cut = {}}) : test(to);
   if (!t) return std::unexpected(t.error());
+  auto others = t->cut.empty() ? tests_beside(*schema, cfg(), files, blocks, patience()) : Result<BesideTests>(BesideTests{});
+  if (!others) return std::unexpected(others.error());
+  if (!others->blocks.empty() || !others->unknown.empty()) {
+    if (t->blocks.empty()) t->text.clear();  // "none found" was said of C++ alone
+    if (!others->blocks.empty()) t->text += summarize(others->blocks) + others->log;
+    if (!others->unknown.empty()) {
+      t->text += fmt::format("NOT TESTED: {}. Nobody knows how their tests run: [test] command in karkas.toml can say it\n", base::join(others->unknown, ", "));
+    }
+  } else if (no_cpp) {
+    t->text = "tests none found\n";
+  }
+  t->ok = t->ok && others->ok();
+  if (t->cut.empty()) t->cut = others->cut;
+  t->blocks.insert(t->blocks.end(), others->blocks.begin(), others->blocks.end());
   out.blocks = t->blocks;
+  out.untested = t->ok && t->blocks.empty() && (no_cpp || !others->unknown.empty());
   out.cut = t->cut;
   out.alone = !blocks.empty();
   // The program of a broken block is an old one or none: its results say nothing.

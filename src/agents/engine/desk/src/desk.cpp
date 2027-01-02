@@ -162,7 +162,9 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
   text = own(text);
   vars.emplace_back("ksl_reference", own(base::templates::get("prompts/ksl_reference.txt").value_or("")));
   // Language-aware test instructions for worker and tester (MLANG-04).
-  const bool is_cpp = !s || project::project_has_cpp(s->project) || project::is_auto_lang(s->project);
+  const auto of = std::ranges::find(vars, "block", [](const auto& v) { return v.first; });
+  const auto* mine = !s || of == vars.end() ? nullptr : s->find(of->second);
+  const bool is_cpp = !s || (project::project_has_cpp(s->project) && (mine == nullptr || !project::flat_block(s->project, *mine))) || project::is_auto_lang(s->project);
   if (is_cpp) {
     vars.emplace_back("worker_test_hint",
                       own("doctest: #include <doctest/doctest.h>, TEST_CASE, CHECK; no main(): Karkas builds every "
@@ -177,8 +179,6 @@ std::string Desk::prompt(const std::string& name, std::vector<std::pair<std::str
                           "are declared in api/<name>.hpp and defined in impl/.\n"));
   } else {
     // A block of a project in several languages is written in its own (docs/adr/0120).
-    const auto of = std::ranges::find(vars, "block", [](const auto& v) { return v.first; });
-    const auto* mine = of == vars.end() ? nullptr : s->find(of->second);
     const auto* its = mine == nullptr || mine->language.empty() ? nullptr : project::language_by_id(mine->language);
     const bool several = its != nullptr && project::project_languages(s->project).size() > 1;
     std::string code = project::is_page_project(s->project) && (its == nullptr || its->id == "javascript") ? std::string(kPageHint) : std::string();

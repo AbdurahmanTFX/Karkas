@@ -4,6 +4,7 @@
 #include <map>
 
 #include "kk/base/text.hpp"
+#include "kk/project/lang.hpp"
 #include "kk/project/model.hpp"
 #include "kk/project/schema.hpp"
 #include "kk/project/validate.hpp"
@@ -252,7 +253,31 @@ TEST_CASE("validate: W16 a language the project does not have, or that nobody te
   CHECK(says("javascript", "").empty());
   CHECK(says("javascript typescript", "").empty());  // either will do
   CHECK(says("auto", "lang python\n").empty());
-  CHECK(base::contains(says("cpp python", "lang python\n"), "built as C++"));
+  CHECK(says("cpp python", "lang python\n").empty());  // it lies and is tested as Python, beside the C++ that CMake builds (ADR 0132)
+  CHECK(says("cpp python", "lang rust\n") == "far: the project has no rust: add it to the line lang of project.ksl\n");
+}
+
+TEST_CASE("schema: beside C++ a block is in the language its card says, or it is C++ (T-0022)") {
+  const auto loaded = [](const std::string& langs) {
+    test::TempDir d("langs");
+    test::write(d / "project.ksl", "@project p\nlang    " + langs + "\n");
+    const auto card = [&](const std::string& id, const std::string& kind, const std::string& more) { test::write(d / ("blocks/" + base::replace_all(id, ".", "/") + "/block.ksl"), "@block " + id + "\npurpose p\nkind    " + kind + "\n" + more); };
+    card("app", "entry", "thread  main\ncall    near:f\n");
+    card("near", "leaf", "thread any\nfn f() -> void\n");
+    card("tools", "group", "lang python\n");
+    card("tools.draw", "leaf", "thread any\ncall near:f\n");
+    card("tools.fast", "leaf", "thread any\nlang cpp\n");
+    card("cache", "leaf", "thread any\norigin shop:cache@1 lang=python\n");
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    std::string out;
+    for (const auto& b : s->blocks) {
+      if (b.has_code()) out += b.id + (project::flat_block(s->project, b) ? ":flat:" : ":") + b.language + " ";
+    }
+    return out;
+  };
+  CHECK(loaded("cpp python") == "app: cache:flat:python near: tools.draw:flat:python tools.fast: ");
+  CHECK(loaded("python") == "app:flat:python cache:flat:python near:flat:python tools.draw:flat:python tools.fast:flat:cpp ");
 }
 
 TEST_CASE("validate: W06 leaf without inv") {

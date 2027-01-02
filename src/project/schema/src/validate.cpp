@@ -224,10 +224,7 @@ struct Checker {
     const auto langs = project_languages(s.project);
     const auto among = [&](const std::string& id) { return std::ranges::any_of(langs, [&](const Language* l) { return l->id == id; }); };
     for (const auto& b : s.blocks) {
-      if (!b.lang.set) continue;
-      if (project_has_cpp(s.project) && b.lang.value != "cpp") {
-        add("W16", 'W', &b, fmt::format("lang {} changes nothing here: in a project with C/C++ every block has api/ and impl/ and is built as C++", b.lang.value), b.lang.line, b.lang.col);
-      } else if (!among(b.lang.value)) {
+      if (b.lang.set && !among(b.lang.value)) {
         add("W16", 'W', &b, fmt::format("the project has no {}: add it to the line lang of project.ksl", b.lang.value), b.lang.line, b.lang.col);
       }
     }

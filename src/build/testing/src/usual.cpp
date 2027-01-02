@@ -17,6 +17,7 @@
 #include "commands.hpp"
 #include "kk/base/paths.hpp"
 #include "kk/base/platform.hpp"
+#include "kk/base/process.hpp"
 #include "kk/base/templates.hpp"
 #include "kk/base/text.hpp"
 #include "kk/build/run.hpp"
@@ -173,6 +174,28 @@ std::string plain_python(const fs::path& root, const UsualTests& usual, const st
 }
 
 }  // namespace
+
+bool ends_in_ctest(const std::string& command) {
+  const auto at = command.rfind("&&");
+  const auto words = words_of(at == std::string::npos ? command : command.substr(at + 2));
+  if (!words) return false;
+  const auto first = std::ranges::find_if(*words, [](const Word& w) { return !base::contains(w.text, "="); });  // NAME=value goes before it
+  return first != words->end() && program_of(first->text) == "ctest";
+}
+
+bool names_test(const std::string& path) {
+  const auto name = base::to_lower(fs::path(path).filename().string());
+  const auto stem = fs::path(name).stem().string();
+  if (name.ends_with(".py")) return stem.starts_with("test_") || stem.ends_with("_test");
+  return base::contains(name, ".test.") || base::contains(name, ".spec.") || stem == "test" || stem.starts_with("test-") || stem.starts_with("test_") ||
+         stem.ends_with("-test") || stem.ends_with("_test");
+}
+
+bool no_pytest(const std::string& command, const base::RunResult& r) {
+  if (r.ok() || !r.cut.empty() || !base::contains(command, "pytest")) return false;
+  if (r.exit_code == 127 || r.exit_code == 9009 || base::contains(r.output, "No module named pytest")) return true;
+  return r.exit_code == 1 && base::trim(command).starts_with("pytest") && base::find_in_path("pytest") == "pytest";
+}
 
 std::string without_pytest(const fs::path& root, const std::string& command) {
   const auto usual = usual_tests(root, command, {});

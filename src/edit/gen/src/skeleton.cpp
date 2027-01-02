@@ -179,7 +179,7 @@ Result<GenResult> write_flat_skel(const project::Schema& s, std::string_view blo
   for (const auto& b : s.blocks) {
     if (!b.has_code() || b.external()) continue;
     if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
-    if (!own_files_of(s, b).empty()) continue;
+    if (!project::flat_block(s.project, b) || !own_files_of(s, b).empty()) continue;
     const auto root = s.root / b.dir;
     const auto name = project::last_segment(b.id);
     if (project::is_style_block(s.project, b, s.root)) {
@@ -247,7 +247,9 @@ std::string script_global(std::string_view block) {
 
 Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   if (!project::project_has_cpp(s.project)) return write_flat_skel(s, block);
-  base::GenResult g;
+  auto beside = write_flat_skel(s, block);  // the blocks in other languages
+  if (!beside) return beside;
+  base::GenResult g = std::move(*beside);
   const auto& dirs = s.project.dirs;
   const auto files = analysis::collect_code_files(s);
   auto touch = [&](const fs::path& p) -> VoidResult {
@@ -258,7 +260,7 @@ Result<GenResult> write_skel(const project::Schema& s, std::string_view block) {
   };
   for (const auto& b : s.blocks) {
     if (!b.has_code() || b.kind == project::BlockKind::Shared) continue;
-    if (b.external()) continue;  // imported code: the project builds it itself (docs/adr/0009)
+    if (b.external() || project::flat_block(s.project, b)) continue;  // imported code: the project builds it itself (docs/adr/0009)
     if (!block.empty() && block != "all" && !project::Schema::is_under(block, b.id)) continue;
     auto root = s.root / b.dir;
     std::string includes;

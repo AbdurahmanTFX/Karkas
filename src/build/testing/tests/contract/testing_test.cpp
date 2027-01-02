@@ -16,6 +16,7 @@
 #include "kk/build/testing.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/schema.hpp"
+#include "kk/project/state.hpp"
 #include "kk/test/support.hpp"
 
 using namespace kk;
@@ -751,6 +752,92 @@ TEST_CASE("testing: the build of one block's check builds that block, not the er
   auto all = svc.build_and_test({});  // the project as a whole still shows every error
   REQUIRE(all);
   CHECK_FALSE(all->build_ok);
+}
+
+TEST_CASE("testing: beside C++ the tests of a block in another language run too (T-0022)") {
+  test::TempDir d{"beside"};
+  test::write(d / "project.ksl", "@project two\nlang    cpp python javascript rust\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  const auto card = [&](const std::string& id, const std::string& more = "") { test::write(d / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose p\nkind leaf\nthread main\n" + more); };
+  card("ring", "fn f() -> int\n");
+  test::write(d / "blocks/ring/api/ring.hpp", "#pragma once\nnamespace ring { int f(); }\n");
+  test::write(d / "blocks/ring/impl/ring.cpp", "#include \"ring.hpp\"\nnamespace ring { int f() { return 1; } }\n");
+  test::write(d / "blocks/ring/tests/unit/test_ring.cpp", "#include <doctest/doctest.h>\n#include \"ring.hpp\"\nTEST_CASE(\"one\") { CHECK(ring::f() == 1); }\n");
+  const bool python = base::find_in_path("python3") != "python3", node = base::find_in_path("node") != "node";
+  card("cache");
+  test::write(d / "blocks/cache/cache.py", "def get():\n    return 1\n");
+  test::write(d / "blocks/cache/tests/unit/test_cache.py",
+              "import unittest\nfrom blocks.cache.cache import get\n\nclass Cache(unittest.TestCase):\n    def test_get(self):\n        self.assertEqual(get(), 1)\n\n"
+              "    def test_again(self):\n        self.assertEqual(get() + get(), 2)\n");
+  card("page");
+  test::write(d / "blocks/page/page.js", "module.exports = { size: () => 2 };\n");
+  test::write(d / "blocks/page/tests/unit/page.test.js", "const { test } = require('node:test');\nconst { size } = require('../../page.js');\ntest('the size', () => require('node:assert').equal(size(), 2));\n");
+
+  card("later", "lang python\nfn g() -> int\n");  // nothing is written of it yet
+  const project::Config plain;
+  build::TestService svc(d.path(), plain);
+  const auto of = [](const build::TestRun& r, const std::string& id) -> const build::BlockTests* {
+    const auto it = std::ranges::find(r.blocks, id, &build::BlockTests::block);
+    return it == r.blocks.end() ? nullptr : &*it;
+  };
+  auto all = svc.check_project();
+  REQUIRE_MESSAGE(all, (all ? "" : all.error().message));
+  CAPTURE(all->text);
+  CHECK(all->ok);
+  REQUIRE(of(*all, "ring") != nullptr);
+  CHECK(of(*all, "ring")->unit.pass == 1);
+  if (python) {
+    REQUIRE(of(*all, "cache") != nullptr);
+    CHECK(of(*all, "cache")->unit.pass == 2);
+    CHECK(of(*all, "cache")->unit.total == 2);
+    CHECK(base::contains(all->text, "tests cache unit 2/2"));
+  }
+  if (node) {
+    REQUIRE(of(*all, "page") != nullptr);
+    CHECK(of(*all, "page")->unit.total == 1);
+  }
+
+  // One of them alone: neither the build of the others nor their tests.
+  test::write(d / "blocks/ring/impl/ring.cpp", "#include \"gone.hpp\"\n");
+  if (python) {
+    test::write(d / "blocks/cache/cache.py", "def get():\n    return 3\n");
+    auto one = svc.build_and_test({"cache"});
+    REQUIRE_MESSAGE(one, (one ? "" : one.error().message));
+    CAPTURE(one->text);
+    CHECK(one->build_ok);
+    CHECK_FALSE(one->ok);
+    REQUIRE(one->blocks.size() == 1);
+    CHECK(one->blocks[0].block == "cache");
+    CHECK(one->blocks[0].unit.total == 2);
+    CHECK(one->blocks[0].unit.pass == 0);
+    CHECK(base::contains(base::join(one->blocks[0].failures, "\n"), "test_get"));
+    const auto kept = project::StateStore(d.path()).load();  // as of every other block
+    REQUIRE(kept);
+    REQUIRE(kept->tests.contains("cache"));
+    CHECK(kept->tests.at("cache").unit.total == 2);
+    test::write(d / "blocks/cache/cache.py", "def get():\n    return 1\n");
+    one = svc.build_and_test({"cache"});
+    REQUIRE(one);
+    CHECK_MESSAGE(one->ok, one->text);
+  }
+
+  // What nobody can run is said, and is not called tested.
+  card("lexer");
+  test::write(d / "blocks/lexer/lexer.rs", "pub fn f() -> i32 { 1 }\n");
+  test::write(d / "blocks/lexer/tests/unit/lexer_test.rs", "#[test]\nfn one() { assert_eq!(1, 1); }\n");
+  auto unknown = svc.build_and_test({"lexer"});
+  REQUIRE_MESSAGE(unknown, (unknown ? "" : unknown.error().message));
+  CHECK_MESSAGE(base::contains(unknown->text, "NOT TESTED: lexer"), unknown->text);
+  CHECK_MESSAGE(base::contains(unknown->text, "[test] command in karkas.toml"), unknown->text);
+  CHECK(unknown->untested);
+
+  // The project's own command for them, whatever it is.
+  project::Config cfg;
+  cfg.test_command = "echo ran the lexer; exit 3";
+  build::TestService own(d.path(), cfg);
+  auto told = own.build_and_test({"lexer"});
+  REQUIRE(told);
+  CHECK_FALSE(told->ok);
+  CHECK_MESSAGE(base::contains(told->text, "ran the lexer"), told->text);
 }
 
 TEST_CASE("testing: the check of the whole project goes on after errors, names the broken blocks and runs the tests of the others (ADR 0085)") {

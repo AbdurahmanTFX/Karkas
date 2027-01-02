@@ -52,6 +52,20 @@ TEST_CASE("gen mocks: classes inheriting the neighbor interfaces with call recor
   CHECK(again->skipped.size() == 1);
 }
 
+TEST_CASE("gen mocks: a block in another language beside C++ has no use for them (T-0022)") {
+  test::FixtureCopy p("wavkit");
+  const auto add = [&](const char* file, const std::string& line) { test::write(p / file, test::read(p / file) + line); };
+  test::write(p / "project.ksl", base::replace_all(test::read(p / "project.ksl"), "lang    cpp", "lang    cpp python"));
+  add("blocks/stream/pump/block.ksl", "lang python\n");
+  std::filesystem::remove(p / "blocks/stream/pump/mocks/io_reader_mock.hpp");
+  const auto s = schema_of(p.path());
+  REQUIRE(s.find("stream.pump") != nullptr);
+  REQUIRE(s.find("stream.pump")->language == "python");
+  const auto r = edit::write_mocks(s, "stream.pump");
+  REQUIRE(r);
+  CHECK(r->written.empty());
+}
+
 TEST_CASE("gen skel and probe for a new leaf") {
   test::FixtureCopy p("wavkit");
   test::write(p / "blocks/dsp/reverb/block.ksl",

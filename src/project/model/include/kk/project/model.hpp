@@ -204,7 +204,7 @@ struct Block {
 
   // Filled by the schema loader.
   std::string dir;     // folder relative to the project root, e.g. "blocks/stream/ring"
-  std::string language;  // outside C/C++ the id of its language ("python"); "" when the project has several and nobody says which
+  std::string language;  // outside C/C++ the id of its language ("python"); "" when the project has several and nobody says which. Beside C/C++: what the cards say
   std::string parent;  // "" for top-level blocks
   std::vector<std::string> children;
   std::vector<std::string> inside;  // of a box: the code files in its folders that no other card has

@@ -11,6 +11,7 @@
 
 namespace kk::project {
 
+struct Block;
 struct Project;
 
 struct Language {
@@ -58,6 +59,8 @@ bool project_has_cpp(const Project& p);
 // The blocks of the project keep their files right in their folder, blocks/<id>/ (docs/adr/0086): every language but C/C++,
 // where a file is its own interface, and web pages. False for C/C++ (api/ and impl/), notes and an unsettled `lang auto`.
 bool flat_blocks(const Project& p);
+// This block does so: of a project like that, or beside C/C++ one whose card says another language (docs/adr/0132).
+bool flat_block(const Project& p, const Block& b);
 // `lang` names html and no language but JavaScript: the project is a page that loads the files of its blocks, without a
 // build step. With another language (a server, TypeScript) the pages are that program's matter, except where JavaScript comes first and
 // the schema loader found a page that opens from its file (docs/adr/0120).

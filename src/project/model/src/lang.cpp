@@ -142,6 +142,8 @@ bool flat_blocks(const Project& p) {
   return !project_languages(p).empty() || is_page_project(p);
 }
 
+bool flat_block(const Project& p, const Block& b) { return flat_blocks(p) || (project_has_cpp(p) && !b.language.empty() && b.language != "cpp"); }
+
 bool is_project_code(const Project& p, const std::filesystem::path& file) {
   const auto* l = language_of(file);
   if (l == nullptr) return false;

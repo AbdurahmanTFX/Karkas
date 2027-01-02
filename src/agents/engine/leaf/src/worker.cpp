@@ -334,7 +334,7 @@ class WorkerRun {
   // An imported block: its files where they are, its headers' public part as the contract and the
   // project's own build as the check (ADR 0027).
   const bool imported_ = card_.external();
-  const bool files_only_ = !imported_ && project::flat_blocks(s_.project);
+  const bool files_only_ = !imported_ && project::flat_block(s_.project, card_);
   const bool beside_imported_ = std::ranges::any_of(s_.blocks, [](const project::Block& b) { return b.external(); });
   std::string tier_;
   int at_tier_ = 0;                // attempts on this tier

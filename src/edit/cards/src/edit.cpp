@@ -147,7 +147,7 @@ void add_ref_rewrites(const project::Schema& s, std::vector<project::DiffLine>& 
 }
 
 bool has_code_files(const project::Schema& s, const std::string& id) {
-  if (const auto* b = s.find(id); b != nullptr && project::flat_blocks(s.project)) return !project::flat_block_files(s, *b).empty();
+  if (const auto* b = s.find(id); b != nullptr && project::flat_block(s.project, *b)) return !project::flat_block_files(s, *b).empty();
   std::error_code ec;
   auto dir = s.block_dir(id);
   for (const auto& sub : {s.project.dirs.api, s.project.dirs.impl}) {
@@ -205,7 +205,7 @@ Result<EditOp> op_remove_block(const project::Schema& s, const std::string& id) 
   auto b = need(s, id);
   if (!b) return std::unexpected(b.error());
   if (!(*b)->children.empty()) return kk::fail("edit", fmt::format("{} has children; remove them first", id));
-  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_blocks(s.project) ? s.find(id)->dir + "/" : s.project.dirs.api + "/ or " + s.project.dirs.impl + "/"));
+  if (has_code_files(s, id)) return kk::fail("edit", fmt::format("{} has code in {}; move or delete it first", id, project::flat_block(s.project, **b) ? (*b)->dir + "/" : s.project.dirs.api + "/ or " + s.project.dirs.impl + "/"));
   EditOp op;
   op.title = "remove " + id;
   op.diff.push_back({'-', "@block " + id, 0});

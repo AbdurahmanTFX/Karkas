@@ -21,7 +21,7 @@ namespace {
 
 // D05: api changed after freeze.
 void frozen_api(const CodeMap& m, const project::Block& b, CheckOutput& out) {
-  if (m.facts.state == nullptr || (!b.external() && project::flat_blocks(m.schema.project))) return;
+  if (m.facts.state == nullptr || (!b.external() && project::flat_block(m.schema.project, b))) return;
   auto fz = m.facts.state->frozen_api.find(b.id);
   auto cur = m.facts.api_hash.find(b.id);
   if (fz != m.facts.state->frozen_api.end() && cur != m.facts.api_hash.end() && fz->second != cur->second) {

@@ -25,6 +25,7 @@ call    edit.init:settle_auto_lang
 call    analysis.cmake:generates_cmake
 call    analysis.cmake:built_by_cmake
 call    edit.init:fit_build
+call    edit.init:usual_commands
 use     base.os
 use     base.templates
 use     base.text
@@ -37,6 +38,7 @@ use     build.tools
 inv     a test result names the block it belongs to or says that it knows none
 inv     a run that was ended before its end has neither passed nor failed, and it is not recorded
 inv     asked for the tests of some blocks it runs these alone where the project can run them so, and says when it could not
+inv     beside C++ the tests of blocks in other languages run too, or it is said that nobody knows how
 part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=9fda2c56a635bf60 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
 part    test_run code=fe73cb0d72c57401 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service

@@ -42,7 +42,7 @@ bool is_header(std::string_view p) { return project::is_contract_file(std::files
 std::vector<std::string> files_of(const fs::path& root, const project::Schema& schema, const project::Block& b) {
   if (b.external()) return b.file_list();
   std::vector<std::string> out;
-  if (project::flat_blocks(schema.project)) {  // right in the folder (docs/adr/0086)
+  if (project::flat_block(schema.project, b)) {  // right in the folder (docs/adr/0086)
     for (const auto& f : project::flat_block_files(schema, b, true)) out.push_back(base::rel_str(root, f));
     return out;
   }
@@ -61,7 +61,7 @@ std::vector<std::string> files_of(const fs::path& root, const project::Schema& s
 
 // Where the api of a block is: its headers (imported), its api/ folder, or its files where these are their own interface.
 std::string api_of(const fs::path& root, const project::Schema& schema, const project::Block& b) {
-  if (!b.external() && project::flat_blocks(schema.project)) {
+  if (!b.external() && project::flat_block(schema.project, b)) {
     std::vector<std::string> files;
     for (const auto& f : project::flat_block_files(schema, b)) {
       if (project::is_code_file(f) || project::is_page_file(f)) files.push_back(base::rel_str(root, f));
@@ -219,12 +219,12 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
                      b->est.value.empty() ? "" : ", est " + b->est.value, b->purpose.value);
   auto files = files_of(root, schema, *b);
   out += builds ? "Files you change:\n" : "Files of the block:\n";
-  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : project::flat_blocks(schema.project) ? fmt::format("  {}/ (not written yet), its tests in {}/{}/unit/\n", b->dir, b->dir, schema.project.dirs.tests)
+  out += files.empty() ? (b->external() ? "  (listed in the card, not written yet)\n" : project::flat_block(schema.project, *b) ? fmt::format("  {}/ (not written yet), its tests in {}/{}/unit/\n", b->dir, b->dir, schema.project.dirs.tests)
                                                                                                        : fmt::format("  {}/{}/ {}/ {}/contract/\n", b->dir, schema.project.dirs.api, schema.project.dirs.impl, schema.project.dirs.tests))
                        : list_lines(files, 12);
   const auto tests_in = fmt::format("{}/{}/", b->dir, schema.project.dirs.tests);
   if (who && (builds || who->edits == "tests") && !b->external() && !files.empty() && std::ranges::none_of(files, [&](const std::string& f) { return f.starts_with(tests_in); })) {
-    out += fmt::format("Its tests go to {}{}/\n", tests_in, project::flat_blocks(schema.project) ? "unit" : "contract");
+    out += fmt::format("Its tests go to {}{}/\n", tests_in, project::flat_block(schema.project, *b) ? "unit" : "contract");
   }
   std::vector<std::string> contract;
   for (const auto& p : b->ports) contract.push_back(project::format_port(p));
@@ -271,7 +271,7 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   }
   for (const auto& u : b->uses) add(u.target, "its types");
   if (!order.empty()) {
-    out += project::flat_blocks(schema.project) ? "You may use (only the functions named here):\n" : "You may use (only through these headers):\n";
+    out += project::flat_block(schema.project, *b) ? "You may use (only the functions named here):\n" : "You may use (only through these headers):\n";
     for (const auto& id : order) {
       const auto* t = schema.find(id);
       auto& v = uses[id];
@@ -282,7 +282,7 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   }
 
   auto st = project::StateStore(root).load();
-  bool frozen = st && st->frozen_api.contains(b->id) && (b->external() || !project::flat_blocks(schema.project));
+  bool frozen = st && st->frozen_api.contains(b->id) && (b->external() || !project::flat_block(schema.project, *b));
   const bool designs = who && who->edits == "cards";  // it changes the cards and builds nothing
   if (!designs) {
     out += "Do not touch: files of other blocks, the cards (block.ksl)";
@@ -293,7 +293,7 @@ Result<std::string> make_brief(const fs::path& root, const project::Schema& sche
   std::string tests = analysis::has_own_cmake(root)
                           ? (cfg.test_command.empty() ? std::string("the project's own build and ctest")
                                                       : "the project's own build, then `" + cfg.test_command + "`")
-                          : project::flat_blocks(schema.project) ? "the block's tests" : "the block's contract tests";
+                          : project::flat_block(schema.project, *b) ? "the block's tests" : "the block's contract tests";
   if (!designs) out += fmt::format("Build and test: kk_run_tests {} ({}); kk_check must show 0 errors.\n", b->id, tests);
   if (builds) out += "Visual result (drawing, effects, fonts, layout): render a preview image (the project's code, or a faithful "
          "mock-up of the same drawing), look at it, improve it, and give its path in the report — the work is accepted by "
@@ -388,7 +388,7 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
   }
   out += "Visual work: open the preview image named in the report and judge it against the spec yourself.\n";
   out += "Accept only if every guarantee holds, only the block's files changed (or the rest is justified), ";
-  out += project::flat_blocks(schema.project) && !b->external() ? "the fn lines of the card are its public functions " : "no frozen api changed ";
+  out += project::flat_block(schema.project, *b) && !b->external() ? "the fn lines of the card are its public functions " : "no frozen api changed ";
   out += "and the tests pass; otherwise send it back with concrete corrections.\n";
   return out;
 }

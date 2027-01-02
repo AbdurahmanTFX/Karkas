@@ -163,7 +163,7 @@ void add_flat_context(std::string& out, const project::Schema& s, const project:
                : "--- files of the blocks this one uses (read-only)\n";
   for (const auto& n : sb.neighbor_blocks()) {
     const auto* nb = s.find(n);
-    if (nb != nullptr && !nb->external()) add_flat_files(out, s, n, n + ":", style ? 16384 : 6144, budget);
+    if (nb != nullptr && !nb->external() && n != "shared.probe") add_flat_files(out, s, n, n + ":", style ? 16384 : 6144, budget);
   }
   if (b.kind == project::BlockKind::Entry) add_links(out, s);
   else if (role == Role::Worker && !style) add_handed(out, s, b);
@@ -292,7 +292,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
         out += v ? *v : "";
         std::size_t budget = 64 * 1024;
         for (const auto* l : s->leaves_under(block)) {
-          if (project::flat_blocks(s->project)) {
+          if (project::flat_block(s->project, *l)) {
             add_flat_files(out, *s, l->id, l->id + ":", 16384, budget);
           } else {
             add_files(out, s->block_dir(l->id) / dirs.api, l->id + ":" + dirs.api + "/", 16384, budget);
@@ -348,7 +348,7 @@ std::string context_body(Desk& desk, Role role, const std::string& block, const 
       auto v = analysis::Views(*desk.idx).view(block, 2);
       out += v ? *v : v.error().message + "\n";
       std::size_t budget = 48 * 1024;
-      if (project::flat_blocks(s->project)) {
+      if (project::flat_block(s->project, *b)) {
         add_flat_context(out, *s, *b, role, budget);
         return out;
       }

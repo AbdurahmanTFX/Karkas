@@ -1,0 +1,10 @@
+@change C-0152
+from    mcp
+reason  T-0022: beside C++ a block in another language has its files in its folder and its own tests: who looks at one block asks for that block, not for the project.
+status  approved
+--- diff
+~ @block project.model
++ fn      flat_block(p, b) -> bool
+~ @block build.testing
++ call    edit.init:usual_commands
++ inv     beside C++ the tests of blocks in other languages run too, or it is said that nobody knows how

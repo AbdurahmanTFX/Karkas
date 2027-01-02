@@ -84,6 +84,8 @@ not read or grep the whole code base.
    - Several languages in one project: a line `lang python` on a block, or on the group around it, says what
      its code is written in. Without it the files and the calls between blocks tell; W16 names the blocks
      nothing tells it of, and they get no starter file until their card does.
+     Beside C and C++ only that line counts: a block without it is C++, one with it has its files in its
+     folder without `api/`, and its tests run with those of C++.
 4. Tests before code: contract tests of a leaf, one test case per `inv` (doctest in `tests/contract/`
    for C++; the project's `[test] command` suite such as `pytest`, `node --test`, `cargo test`,
    `go test` for other languages); they fail first.

@@ -315,3 +315,29 @@ TEST_CASE("brief: without a block and a role the roles there are") {
   CHECK(base::contains(*b, "kk_brief(role, block, task)"));
   CHECK(base::contains(*b, ".karkas/roles/<name>.md"));
 }
+
+TEST_CASE("brief: beside C++ a block in Python has its files in its folder, whoever uses it reads them there (T-0022)") {
+  test::TempDir d("beside");
+  test::write(d / "project.ksl", "@project two\nlang    cpp python\nbuild   cmake-ninja\nstd     c++20\ntest    doctest\n");
+  test::write(d / "blocks/draw/block.ksl", "@block draw\npurpose makes the pictures\nkind    leaf\nthread  any\nlang    python\nfn      make() -> void\ninv     a picture is never empty\n");
+  test::write(d / "blocks/show/block.ksl", "@block show\npurpose shows them\nkind    leaf\nthread  any\nlang    python\nfn      show() -> void\ncall    draw:make\ninv     x\n");
+  const auto told = [&](const char* block) {
+    const auto s = project::load_schema(d.path());
+    REQUIRE(s);
+    auto i = analysis::Index::open(d.path());
+    REQUIRE(i);
+    REQUIRE((*i)->update());
+    const auto b = agents::make_brief(d.path(), *s, test::test_config(), (*i)->snapshot(), {}, block);
+    REQUIRE_MESSAGE(b, (b ? "" : b.error().str()));
+    return *b;
+  };
+  auto b = told("draw");
+  CHECK_MESSAGE(base::contains(b, "blocks/draw/ (not written yet), its tests in blocks/draw/tests/unit/"), b);
+  CHECK_MESSAGE(base::contains(b, "kk_run_tests draw (the block's tests)"), b);
+  test::write(d / "blocks/draw/draw.py", "def make():\n    return 1\n");
+  b = told("draw");
+  CHECK_MESSAGE(base::contains(b, "blocks/draw/draw.py"), b);
+  b = told("show");
+  CHECK_MESSAGE(base::contains(b, "draw [blocks/draw/draw.py]: make() -> void"), b);
+  for (const char* w : {"api/", "impl/", "headers"}) CHECK_FALSE_MESSAGE(base::contains(b, w), w << "\n" << b);
+}

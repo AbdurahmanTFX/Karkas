@@ -52,7 +52,13 @@ bool is_module(const std::string& text) {
 
 std::map<std::string, std::string> languages_of(const Schema& s) {
   std::map<std::string, std::string> out;
-  if (!flat_blocks(s.project)) return out;
+  if (!flat_blocks(s.project)) {  // beside C and C++ another language is what a card says
+    for (const auto& b : s.blocks) {
+      const auto* lang = project_has_cpp(s.project) && b.has_code() ? language_by_id(written(s, b)) : nullptr;
+      if (lang != nullptr && lang->id != "cpp") out.emplace(b.id, lang->id);
+    }
+    return out;
+  }
   const auto langs = project_languages(s.project);
   const std::string first = langs.empty() ? "javascript" : langs.front()->id;
   std::deque<const Block*> known;

@@ -29,28 +29,6 @@ namespace kk::build {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-namespace {
-
-// `cmake --build build && ctest -j4`: a call of ctest is its end, which takes more words.
-bool ends_in_ctest(const std::string& command) {
-  const auto at = command.rfind("&&");
-  const auto words = words_of(at == std::string::npos ? command : command.substr(at + 2));
-  if (!words) return false;
-  const auto first = std::ranges::find_if(*words, [](const Word& w) { return !base::contains(w.text, "="); });  // NAME=value goes before it
-  return first != words->end() && program_of(first->text) == "ctest";
-}
-
-// The name of a file says that it holds tests, as pytest and node look for them: test_ring.py, ring.test.js, ring.spec.ts, ring_test.go.
-bool names_test(const std::string& path) {
-  const auto name = base::to_lower(fs::path(path).filename().string());
-  const auto stem = fs::path(name).stem().string();
-  if (name.ends_with(".py")) return stem.starts_with("test_") || stem.ends_with("_test");
-  return base::contains(name, ".test.") || base::contains(name, ".spec.") || stem == "test" || stem.starts_with("test-") || stem.starts_with("test_") ||
-         stem.ends_with("-test") || stem.ends_with("_test");
-}
-
-}  // namespace
-
 OwnTests::OwnTests(const project::Schema& schema, const project::Config& cfg, const std::vector<analysis::CodeFile>& files, Patience patience)
     : schema_(schema), cfg_(cfg), files_(files), patience_(std::move(patience)), ctest_(cfg.test_command.empty() || ends_in_ctest(cfg.test_command)) {
   if (cfg.test_command.empty()) {

@@ -17,6 +17,7 @@ fn      tests_vouch(own, all) -> bool
 fn      in_own_folders(text, dirs) -> string
 fn      regex_end(lang, text, at, before) -> size_t
 fn      raw_string(lang, text, quote) -> pair<size_t, size_t>
+fn      flat_block(p, b) -> bool
 use     base.os
 use     base.text
 inv     rewriting an unchanged canonical card gives the same bytes
