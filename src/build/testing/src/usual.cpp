@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -241,30 +242,133 @@ std::vector<std::vector<std::string>> programs_in(std::string_view text) {
   return out;
 }
 
-}  // namespace
+std::string lower_name(const std::string& word) {
+  auto name = base::to_lower(program_of(word));
+  std::erase_if(name, [](char c) { return c == '$' || c == '{' || c == '}'; });
+  return name;
+}
 
-bool only_ctest(const std::string& command) {
-  static constexpr std::array kTakesAScript{"sh", "bash", "zsh", "dash", "python", "python3", "py", "node", "perl", "ruby"};
-  static constexpr std::array kRunNoTests{"cmake", "ninja", "make", "echo", "printf", "true", "false", "cat", "tee", "head", "tail", "grep", "cd", "exit", "export", "set", "sleep", "mkdir", "rm", ".", "source", "test", "[", "pushd", "popd"};
-  bool any = false;
-  for (const auto& words : programs_in(command)) {
-    const auto program = program_of(words.front());
-    const auto has = [&](std::string_view w) { return std::ranges::contains(words, w); };
-    if (const auto c = std::ranges::find(words, "-c"); (program == "sh" || program == "bash" || program == "zsh" || program == "dash") && c != words.end() && c + 1 != words.end()) {
-      if (!only_ctest(c[1])) return false;
-      any = true;
-    } else if (std::ranges::contains(kTakesAScript, program)) {  // sh tests.sh ctest: what that runs nobody knows
-      return false;
-    } else if (std::ranges::any_of(words, [](const std::string& w) { return program_of(w) == "ctest"; })) {  // timeout 50 ctest
-      any = true;
-    } else if (!std::ranges::contains(kRunNoTests, program) || (program == "make" && (has("test") || has("check")))) {
-      return false;
-    } else if ((program == "cmake" || program == "ninja") && (has("test") || has("RUN_TESTS"))) {  // the target of CMake that calls ctest
-      any = true;
+bool is_ctest(const std::string& word) {
+  const auto name = lower_name(word);
+  return name == "ctest" || name == "ctest3";
+}
+
+// pytest, tests.sh, run_checks.py, test:unit
+bool speaks_of_tests(const std::string& word) {
+  static constexpr std::array kRunners{"tox", "nox", "prove", "rspec", "mocha", "trial", "busted", "bats", "just"};
+  const auto name = lower_name(word);
+  return base::contains(name, "test") || base::contains(name, "check") || std::ranges::contains(kRunners, name);
+}
+
+// A file with a first line for the shell, or with the ending of a script: a program somebody built is none.
+bool is_script(const fs::path& p) {
+  static constexpr std::array kEndings{".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".bat", ".cmd", ".ps1"};
+  if (std::ranges::contains(kEndings, base::to_lower(p.extension().string()))) return true;
+  std::error_code ec;
+  if (!fs::is_regular_file(p, ec)) return false;
+  std::array<char, 2> begins{};
+  std::ifstream in(p, std::ios::binary);
+  return in.read(begins.data(), begins.size()) && begins[0] == '#' && begins[1] == '!';
+}
+
+// The words that name what make, ninja and cmake --build make.
+std::vector<std::string> targets_of(const std::string& program, const std::vector<std::string>& words) {
+  static constexpr std::array kValues{"-C", "-f", "-I", "-o", "-W", "-k", "-l", "-d", "-t", "--directory", "--file"};
+  std::vector<std::string> out;
+  bool named = program != "cmake";  // there they stand behind --target
+  for (std::size_t i = 1; i < words.size(); ++i) {
+    const auto& w = words[i];
+    if (program == "cmake" && (w == "--target" || w == "-t" || w == "--")) named = true;
+    else if (w.starts_with("-")) {
+      if (program == "cmake") named = false;
+      else if (std::ranges::contains(kValues, w)) ++i;
+    } else if (named && !base::contains(w, "=")) {
+      out.push_back(w);
     }
   }
-  return any;
+  return out;
 }
+
+enum class Starts { Nothing, CTest, Others };  // tests of ctest; tests somebody else runs, or nobody can say which
+
+// What the programs of a command run. Most run no tests (date, cp, a script that makes a file): those that do say it by a name. Taken for ctest
+// wrongly the tests of other languages run twice, missed they would pass without a run.
+Starts starts(const fs::path& root, std::string_view command, fs::path dir) {
+  static constexpr std::array kBefore{"timeout", "nice", "env", "nohup", "stdbuf", "ionice", "time", "command", "exec", "xvfb-run", "setsid", "sudo"};
+  static constexpr std::array kShells{"sh", "bash", "zsh", "dash", "ksh"};
+  static constexpr std::array kCallOthers{"docker", "podman", "nix", "nix-shell", "conda", "mamba", "micromamba", "wine", "flatpak", "distrobox"};
+  static constexpr std::array kMakes{"make", "gmake", "mingw32-make", "ninja", "ninja-build", "nmake", "jom"};
+  static constexpr std::array kNamesFiles{"echo", "printf", "cat", "tee", "head", "tail", "grep", "egrep", "sed", "awk", "tr", "sort", "wc", "find", "ls", "cp", "mv", "ln", "rm", "mkdir", "rmdir", "touch", "chmod",
+                                          "test", "[", "[[", "true", "false", "exit", "export", "set", "unset", "trap", "sleep", "popd", "for", "case", "esac", "pip", "pip3", "git", "tar", "unzip", "curl", "wget", "#"};
+  static constexpr std::array kInterpreters{"python", "python3", "py", "node", "perl", "ruby", "php", "lua"};
+  bool any = false;
+  for (auto words : programs_in(command)) {
+    while (!words.empty() && std::ranges::contains(kBefore, program_of(words.front()))) {
+      words.erase(words.begin());
+      const auto of_it = [](const std::string& w) { return w.starts_with("-") || base::contains(w, "=") || (!w.empty() && w[0] >= '0' && w[0] <= '9'); };
+      words.erase(words.begin(), std::ranges::find_if_not(words, of_it));
+    }
+    if (words.empty()) continue;
+    const auto program = lower_name(words.front());
+    const auto is_option = [](const std::string& w) { return w.starts_with("-"); };
+    const auto rest = std::span(words).subspan(1);
+    if (is_ctest(words.front())) {
+      any = true;
+    } else if (program == "cd" || program == "pushd") {
+      if (words.size() > 1) dir = (dir / words[1]).lexically_normal();
+    } else if (std::ranges::contains(kShells, program)) {
+      for (std::size_t i = 1; i < words.size(); ++i) {
+        if (words[i] == "-o") {
+          ++i;
+        } else if (is_option(words[i])) {
+          if (words[i].starts_with("--") || !words[i].contains('c') || i + 1 == words.size()) continue;
+          auto text = i + 1;
+          while (text + 1 < words.size() && is_option(words[text])) text += words[text] == "-o" ? 2 : 1;  // bash -c -e "..."
+          const auto inner = starts(root, words[text], dir);
+          if (inner == Starts::Others) return inner;
+          any = any || inner == Starts::CTest;
+          break;
+        } else {
+          if (speaks_of_tests(words[i])) return Starts::Others;
+          break;
+        }
+      }
+    } else if (std::ranges::contains(kCallOthers, program)) {
+      if (std::ranges::any_of(rest, is_ctest)) any = true;
+      else if (std::ranges::any_of(rest, speaks_of_tests)) return Starts::Others;
+    } else if (program == "cmake" && std::ranges::any_of(rest, [](const std::string& w) { return w == "-E" || w == "-P" || w == "--workflow"; })) {
+      const bool script = std::ranges::contains(rest, "-P");
+      if (script && std::ranges::any_of(rest, speaks_of_tests)) return Starts::Others;
+      any = any || (!script && (std::ranges::contains(rest, "--workflow") || std::ranges::any_of(rest, is_ctest)));
+    } else if (const bool makes = std::ranges::contains(kMakes, program); makes || program == "cmake") {
+      auto in = root / dir;
+      for (std::size_t i = 1; makes && i < words.size(); ++i) {
+        if ((words[i] == "-C" || words[i] == "--directory") && i + 1 < words.size()) in /= words[i + 1];
+        else if (words[i].starts_with("-C")) in /= words[i].substr(2);
+      }
+      std::error_code ec;
+      const auto there = [&](const char* name) { return fs::exists(in / name, ec); };
+      const bool own = makes && !there("CMakeCache.txt") && (there("Makefile") || there("makefile") || there("GNUmakefile") || there("build.ninja"));
+      const bool may_check = program == "cmake" || program.starts_with("ninja");  // make check is what configure wrote
+      for (const auto& t : targets_of(program, words)) {
+        if (!own && (t == "test" || t == "RUN_TESTS" || (t == "check" && may_check))) any = true;
+        else if (speaks_of_tests(t)) return Starts::Others;
+      }
+    } else if (std::ranges::contains(kInterpreters, program)) {
+      const auto first = std::ranges::find_if_not(rest, is_option);  // the script, or the module behind -m
+      if (first != rest.end() && (speaks_of_tests(*first) || *first == "coverage") && !std::ranges::contains(std::span(rest.begin(), first), "-c")) return Starts::Others;
+    } else if (base::contains(words.front(), "/") || base::contains(words.front(), "\\")) {
+      if (speaks_of_tests(words.front()) && is_script(root / dir / words.front())) return Starts::Others;
+    } else if (!std::ranges::contains(kNamesFiles, program)) {
+      if (std::ranges::any_of(words, [&](const std::string& w) { return !is_option(w) && speaks_of_tests(w); })) return Starts::Others;
+    }
+  }
+  return any ? Starts::CTest : Starts::Nothing;
+}
+
+}  // namespace
+
+bool only_ctest(const fs::path& root, const std::string& command) { return starts(root, command, {}) == Starts::CTest; }
 
 bool names_test(const std::string& path) {
   const auto name = base::to_lower(fs::path(path).filename().string());

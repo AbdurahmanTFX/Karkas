@@ -56,4 +56,11 @@ TEST_CASE("code_of: what the list names is found, whatever its head looks like (
     REQUIRE_MESSAGE(one, name);
     CHECK_MESSAGE(one->starts_with("blocks/stream/ring/impl/old.c:" + head), *one);
   }
+  // Beside another one of its name whose head is as most are.
+  test::write(p / "blocks/stream/ring/impl/two.cpp", "int get_it(long a);\nint get_it(long a) { return 1; }\nint (*get_it(int which))(int) { return nullptr; }\nint get_it(char a) { return 2; }\n");
+  REQUIRE((*i)->update({false, &reader}));
+  const auto all = analysis::Views(**i).code_of("stream.ring", "get_it");
+  REQUIRE(all);
+  const std::string at = "blocks/stream/ring/impl/two.cpp:";
+  CHECK_MESSAGE(*all == at + "2-2\nint get_it(long a) { return 1; }\n" + at + "3-3\nint (*get_it(int which))(int) { return nullptr; }\n" + at + "4-4\nint get_it(char a) { return 2; }\n", *all);
 }

@@ -443,6 +443,37 @@ TEST_CASE("testing: the plain tests of Python run where pytest is not installed 
     }
   }
 
+  // All of them left out: nothing was tested, of one block as of the whole project.
+  {
+    test::TempDir e{"all_skipped"};
+    test::write(e / "project.ksl", "@project tool\nlang    python\n");
+    test::write(e / "blocks/empty/block.ksl", "@block empty\npurpose has no test\nkind leaf\nthread any\n");
+    test::write(e / "blocks/empty/empty.py", "x = 1\n");
+    for (const std::string id : {"calc", "text"}) {
+      test::write(e / ("blocks/" + id + "/block.ksl"), "@block " + id + "\npurpose counts\nkind leaf\nthread any\n");
+      test::write(e / ("blocks/" + id + "/" + id + ".py"), "x = 1\n");
+      test::write(e / ("blocks/" + id + "/tests/test_" + id + ".py"), "import unittest\n\n@unittest.skip('later')\nclass A(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 2)\n");
+    }
+    project::Config own;
+    own.test_command = "python3 -m pytest -q";
+    build::TestService s(e.path(), own);
+    for (const auto& asked : {std::vector<std::string>{}, std::vector<std::string>{"text"}}) {
+      auto q = s.build_and_test(asked);
+      REQUIRE(q);
+      CAPTURE(q->text);
+      CHECK(q->ok);
+      CHECK(q->untested);
+      CHECK(base::contains(q->text, "NOTHING WAS TESTED"));
+      CHECK(q->not_tested.size() == (asked.empty() ? 2 : 1));
+      CHECK(q->not_tested.contains("text"));
+    }
+    test::write(e / "blocks/text/tests/test_text.py", "def test_a():\n    pass\n");
+    auto q = s.build_and_test({});
+    REQUIRE(q);
+    CHECK_MESSAGE(!q->untested, q->text);
+    CHECK(q->not_tested.empty());
+  }
+
   // One block alone, although pytest is missing (ADR 0100).
   r = svc.build_and_test({"other"});
   REQUIRE(r);
@@ -1008,6 +1039,25 @@ TEST_CASE("testing: beside C++ the numbers are those of the runner, not what the
                      "class TestC:\n    def test_b(self):\n        assert n == 3\n");
       r = p.run({"cache"});
       CHECK_MESSAGE(Beside::counts(r) == "cache unit 2/2\n", r.text);
+      // What a class or a module makes ready is made once for all its tests, and put away behind the last.
+      p.file(at, "import unittest\nlog = []\n\n\ndef setup_module():\n    log.append('module')\n\n\n"
+                     "class A(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n        log.append('A')\n        cls.seen = []\n\n    @classmethod\n    def tearDownClass(cls):\n        log.append('end A')\n\n"
+                     "    def test_1(self):\n        self.seen.append(1)\n\n    def test_2(self):\n        self.assertEqual(self.seen, [1])\n\n\n"
+                     "class TestB:\n    @classmethod\n    def setup_class(cls):\n        log.append('B')\n        cls.seen = []\n\n    def teardown_class(self):\n        log.append('end B')\n\n"
+                     "    def test_1(self):\n        self.seen.append(1)\n\n    def test_2(self):\n        assert self.seen == [1]\n\n\n"
+                     "class TestC:\n    def test_log(self):\n        assert log == ['module', 'A', 'end A', 'B', 'end B']\n\n\n"
+                     "class Helper(unittest.TestCase):\n    __test__ = False\n\n    def test_no(self):\n        self.fail()\n\n\n"
+                     "class One(unittest.TestCase):\n    def runTest(self):\n        self.assertEqual(1, 2)\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 5/6 failing\n", r.text);
+      CHECK_MESSAGE(base::contains(r.text, "One::runTest"), r.text);
+      // One that cannot be made ready or put away is a failure of its tests, of the last one.
+      p.file(at, kPyTest + "    @classmethod\n    def tearDownClass(cls):\n        raise RuntimeError('still open')\n\n    def test_a(self):\n        pass\n\n    def test_b(self):\n        pass\n\n\n"
+                     "class TestB:\n    @classmethod\n    def setup_class(cls):\n        raise RuntimeError('no server')\n\n    def test_1(self):\n        pass\n\n    def test_2(self):\n        pass\n");
+      r = p.run({"cache"});
+      CHECK_MESSAGE(Beside::counts(r) == "cache unit 1/4 failing\n", r.text);
+      CHECK_MESSAGE(base::contains(r.text, "still open"), r.text);
+      CHECK_MESSAGE(base::contains(r.text, "no server"), r.text);
       p.file(at, "import unittest\nraise unittest.SkipTest('not on this system')\n");
       r = p.run({"cache"});
       CHECK_MESSAGE(base::contains(r.text, "NOT TESTED: cache"), r.text);

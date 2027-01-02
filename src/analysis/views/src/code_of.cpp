@@ -79,17 +79,22 @@ Result<std::string> Views::code_of(std::string_view block, std::string_view name
     auto text = base::read_file(idx_.root() / f.path);
     if (!text) continue;
     auto pieces = project::pieces_of(*text, f.path, base::trim(name));
-    if (pieces.empty()) {  // its head is not written as most are: int (*get_op(int which))(int), but the list names it
-      const auto* facts = idx_.facts_of(f);
-      const auto lines = facts == nullptr ? std::vector<std::string>() : base::split(*text, '\n', false);
-      for (const auto& d : facts == nullptr ? std::vector<DefFact>() : facts->defs) {
-        if (d.name != base::trim(name) || d.from < 1 || d.to < d.from || std::cmp_greater(d.to, lines.size())) continue;
+    // One whose head is not written as most are, int (*get_op(int which))(int): the list names it.
+    if (const auto* facts = idx_.facts_of(f); facts != nullptr) {
+      const bool none = pieces.empty();
+      std::vector<std::string> lines;
+      for (const auto& d : facts->defs) {
+        if (d.name != base::trim(name) || d.from < 1 || d.to < d.from || (!none && d.kind == "declaration")) continue;
+        if (std::ranges::any_of(pieces, [&](const project::Piece& p) { return p.from <= d.to && d.from <= p.to; })) continue;
+        if (lines.empty()) lines = base::split(*text, '\n', false);
+        if (std::cmp_greater(d.to, lines.size())) continue;
         project::Piece p;
         p.from = d.from;
         p.to = d.to;
         for (int k = d.from; k <= d.to; ++k) p.text += lines[static_cast<std::size_t>(k - 1)] + "\n";
         pieces.push_back(std::move(p));
       }
+      std::ranges::stable_sort(pieces, {}, &project::Piece::from);
     }
     for (const auto& p : pieces) {
       const auto at = fmt::format("{}:{}-{}", f.path, p.from, p.to);

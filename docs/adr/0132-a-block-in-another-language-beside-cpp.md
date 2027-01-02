@@ -46,4 +46,9 @@ what CMake built. `kk_run_tests` of a Python block said "ok" without having run 
 - **`karkas done` holds a changed block none of whose tests ran** (`TestRun::not_tested`), skipped or of a language nobody can test here. It had said DONE: the names stood in the text alone.
 - Karkas' own runner calls what pytest and unittest call around a test (`setUpClass`, `setup_module`, `setup_function`), finds test classes inside test classes, and says of an async
   test that it was not run. Before, it passed without a line of it having run. In a project in Python alone a test that ends the program fails as well.
+- **And a third time.** `ctest -j$(nproc)`, `ctest; date` and `bash -lc "ctest"` were not known as ctest, so a failing Python test passed. A list of programs that run no tests is never complete:
+  now a command is ctest's when it calls ctest and nothing beside it says by its name that it runs tests (`pytest`, `run_tests.sh`, `npm run test:py`, the target `python_tests`). Wrongly taken for
+  ctest, the tests of other languages run twice; missed, they pass without having run. Over 100 commands of both kinds are in `commands_test.cpp`.
+- A project in Python alone whose tests are all skipped was DONE: `NOTHING WAS TESTED` is said there too.
+- Karkas' own runner makes a class and a module ready once for all their tests, not once for each: tests that share what `setUpClass` made failed. `__test__ = False` and a lone `runTest` are known.
 - Left open (T-0047): `go test` with every test skipped, `node --test-reporter=dot` and a silent pytest still count as passed, and `python3 -X utf8 -m pytest` is not known as pytest.

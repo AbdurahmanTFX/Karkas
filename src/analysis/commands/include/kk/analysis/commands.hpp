@@ -19,7 +19,7 @@ struct CompileCommand {
 using CompileCommands = std::map<std::filesystem::path, CompileCommand>;  // by file, absolute
 
 // compile_commands.json of the project's own build: [project] compile_commands, the project root, the build folder, or a folder right
-// under it (a preset's binary dir, build/linux).
+// under it (a preset's binary dir, build/linux), of these the one written last.
 std::optional<std::filesystem::path> find_compile_commands(const std::filesystem::path& root, const project::Config& cfg);
 // One command for each file, that of the release build where there are several. Nothing where the text is no such list; an entry that says
 // no file or no command is left out.
@@ -51,14 +51,14 @@ struct FileBuild {
   // An include as it is written -> the files of the project it means, from the root. None: it means a file outside of the project, or one no
   // block has. What is not here the build does not explain.
   std::map<std::string, std::vector<std::string>> includes;
-  // The macros that may change how the text is read: without a value, with brackets, or the name of a file to include. Only those that every
-  // command gives the same value.
+  // The macros the text names that may change how it is read: without a value, with brackets, or the name of a file to include. Only those
+  // that every command gives the same value.
   std::map<std::string, std::string> macros;
   bool operator==(const FileBuild&) const = default;
 };
 struct Source {
   std::string path;  // from the root
-  std::vector<std::string> includes;
+  std::string text;
 };
 // By path, of the files the build says something of. Empty without a compile_commands.json, or with one nobody can read. No branch of an #if is
 // judged: a file another configuration includes is told too.

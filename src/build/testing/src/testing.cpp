@@ -647,7 +647,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
   std::string output, instead;
   std::vector<std::string> ran;
   std::optional<int> bad;  // the exit code of the first call that failed
-  bool hung = false;
+  bool hung = false, left_out = true;  // left_out: each call says that it left every test out
   for (const auto& call : few ? *few : std::vector{own.all()}) {
     auto ro = patient(call.argv, root_, patience());
     ro.env = env;
@@ -667,6 +667,7 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
     }
     ran.push_back(call.shown);
     output += r->output;
+    left_out = left_out && all_skipped(root_, call.shown, *r);
     if (!r->ok() && !bad) bad = r->exit_code;
     hung = hung || r->hung;
     if (out.cut = r->cut; !out.cut.empty()) break;
@@ -678,6 +679,15 @@ Result<TestRun> TestService::own_tests(TestRun out, const project::Schema& schem
                                                          "project's tests\n")
                                            : fmt::format("build ok; NOTHING WAS TESTED: {} found no tests\n", base::join(ran, "; "))) +
                "Only the compiler has looked at this code: say so where you report, and name what it does not do yet\n";
+    return out;
+  }
+  if (left_out && !bad && out.cut.empty()) {
+    for (const auto& f : files) {
+      const bool asked_for = !few || std::ranges::any_of(blocks, [&](const std::string& b) { return project::Schema::is_under(b, f.block); });
+      if (f.role == "test" && asked_for && schema.find(f.block) != nullptr) out.not_tested[f.block] = "all its tests are skipped";
+    }
+    out.ok = out.untested = true;
+    out.text = fmt::format("build ok; NOTHING WAS TESTED: {} left every test out\n", base::join(ran, "; ")) + instead + compress_test_output(output);
     return out;
   }
   out.ok = !bad;

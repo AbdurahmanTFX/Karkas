@@ -141,7 +141,7 @@ void Import::read_files() {
   for (const auto& p : code_files()) {
     auto text = base::read_file(p);
     if (!text) continue;
-    if (const auto* lang = project::language_of(p); lang != nullptr && lang->id == "cpp") sources.push_back({base::rel_str(root, p), analysis::includes_in(*text)});
+    if (const auto* lang = project::language_of(p); lang != nullptr && lang->id == "cpp") sources.push_back({base::rel_str(root, p), *text});
     texts.emplace_back(p, std::move(*text));
   }
   auto built = analysis::files_as_built(root, project::load_config(root).value_or(project::Config{}), sources);

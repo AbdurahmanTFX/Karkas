@@ -89,6 +89,13 @@ bool BesideTests::ok() const {
 
 bool ended_early(const base::RunResult& r) { return r.ok() && !counted("python", r.output); }
 
+bool all_skipped(const fs::path& root, const std::string& command, const base::RunResult& r) {
+  const auto langs = runs(root, command);
+  if (!r.ok() || langs.empty() || langs.contains("go")) return false;
+  const auto sum = counted(*langs.begin(), r.output);
+  return sum && sum->total == 0;
+}
+
 bool all_beside(const project::Schema& schema, const std::vector<analysis::CodeFile>& files, const std::vector<std::string>& blocks) {
   bool any = false;
   for (const auto& b : schema.blocks) {
@@ -123,7 +130,7 @@ Result<BesideTests> tests_beside(const project::Schema& schema, const project::C
                                  const std::vector<std::string>& asked, const Patience& patience) {
   BesideTests out;
   // ctest runs what CMake built, whatever calls it.
-  const auto said = only_ctest(cfg.test_command) ? std::string() : cfg.test_command;
+  const auto said = only_ctest(schema.root, cfg.test_command) ? std::string() : cfg.test_command;
   std::map<std::pair<std::string, std::string>, std::vector<std::string>> tests;  // block and language -> its files of tests
   for (const auto& b : schema.blocks) {
     // Beside C++ a file of Python is as well something its tests read, if the card does not say that the block is in Python.

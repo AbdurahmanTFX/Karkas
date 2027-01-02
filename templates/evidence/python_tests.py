@@ -76,25 +76,33 @@ def load(path):
     return module
 
 
+class Test:
+    """One test, and what is made ready once for it and the others around it: its module, its class."""
+
+    def __init__(self, owners, body):
+        self.owners = owners
+        self.body = body
+
+
 def cases(path, module):
-    """(name, what runs it) for each test of a file."""
-    return cases_of(path, module, module.__name__)
+    """(name, Test) for each test of a file."""
+    return cases_of(path, module, module)
 
 
 def cases_of(path, owner, module):
     for name, thing in list(vars(owner).items()):
-        if getattr(thing, "__module__", None) != module:
+        if getattr(thing, "__module__", None) != module.__name__ or getattr(thing, "__test__", True) is False:
             continue
         if isinstance(thing, type) and issubclass(thing, unittest.TestCase):
-            for method in unittest.defaultTestLoader.getTestCaseNames(thing):
-                yield f"{path}::{name}::{method}", (lambda c=thing, m=method: run_case(c(m)))
+            for method in unittest.defaultTestLoader.getTestCaseNames(thing) or ["runTest"] * hasattr(thing, "runTest"):
+                yield f"{path}::{name}::{method}", Test([module, thing], lambda c=thing, m=method: run_case(c(m)))
         elif isinstance(thing, type) and name.startswith("Test") and "__init__" not in vars(thing):
             for method in sorted(m for m in dir(thing) if m.startswith("test") and callable(getattr(thing, m))):
-                yield f"{path}::{name}::{method}", (lambda c=thing, m=method: run_method(c, m))
+                yield f"{path}::{name}::{method}", Test([module, thing], lambda c=thing, m=method: run_method(c, m))
             inner = {n: t for n, t in vars(thing).items() if isinstance(t, type)}
             yield from cases_of(f"{path}::{name}", types.SimpleNamespace(**inner), module)
         elif name.startswith("test") and callable(thing) and not isinstance(thing, type):
-            yield f"{path}::{name}", (lambda f=thing: run_plain(f))
+            yield f"{path}::{name}", Test([module], lambda f=thing: run_plain(f))
 
 
 class NeedsPytest(Exception):
@@ -105,15 +113,6 @@ class Skipped(Exception):
     """A test that says it is to be left out."""
 
 
-def run_case(case):
-    # In a suite: that is what calls setUpClass and setUpModule.
-    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=0).run(unittest.TestSuite([case]))
-    # Not when a subTest of it is left out: the others ran.
-    if result.wasSuccessful() and result.skipped and (not result.testsRun or any(left is case for left, _ in result.skipped)):
-        raise Skipped
-    return result.wasSuccessful()
-
-
 def hook(owner, called, *args):
     """What pytest calls around a test, where there is such a function."""
     function = getattr(owner, called, None)
@@ -121,71 +120,127 @@ def hook(owner, called, *args):
         function(*args[: len(inspect.signature(function).parameters)])
 
 
-def run_plain(function):
-    """With what pytest calls around a function of a module."""
-    module = sys.modules[function.__module__]
+def either(module, *called):
+    return next((c for c in called if callable(getattr(module, c, None))), called[0])
 
-    def body():
-        hook(module, "setup_module", module)
-        try:
-            hook(module, "setup_function", function)
+
+class Around:
+    """What a module and a class make ready once for all their tests, as pytest and unittest do it."""
+
+    def __init__(self):
+        self.ready = []
+        self.failed = []  # (module or class, why): its other tests cannot run either
+
+    def make(self, owners):
+        for owner in owners:
+            if any(owner is r for r in self.ready):
+                continue
+            for broken, why_not in self.failed:
+                if owner is broken:
+                    raise why_not
             try:
-                return function()
+                if not isinstance(owner, type):
+                    hook(owner, either(owner, "setUpModule", "setup_module"), owner)
+                elif not issubclass(owner, unittest.TestCase):
+                    hook(owner, "setup_class", owner)
+                elif not getattr(owner, "__unittest_skip__", False):
+                    owner.setUpClass()
+            except (Exception, SystemExit) as e:
+                self.failed.append((owner, e))
+                self.clean(owner)
+                raise
+            self.ready.append(owner)
+
+    def put_away(self, keep):
+        while self.ready and not any(self.ready[-1] is k for k in keep):
+            owner = self.ready.pop()
+            try:
+                if not isinstance(owner, type):
+                    hook(owner, either(owner, "tearDownModule", "teardown_module"), owner)
+                elif not issubclass(owner, unittest.TestCase):
+                    hook(owner, "teardown_class", owner)
+                elif not getattr(owner, "__unittest_skip__", False):
+                    owner.tearDownClass()
             finally:
-                hook(module, "teardown_function", function)
-        finally:
-            hook(module, "teardown_module", module)
+                self.clean(owner)
 
-    takes_nothing(function)
-    return run_function(body)
+    @staticmethod
+    def clean(owner):
+        """addClassCleanup and addModuleCleanup"""
+        if not isinstance(owner, type):
+            unittest.case.doModuleCleanups()
+        elif issubclass(owner, unittest.TestCase):
+            owner.doClassCleanups()
+            for _, error, _ in owner.tearDown_exceptions:
+                raise error
 
 
-def takes_nothing(function):
-    wanted = [p.name for p in inspect.signature(function).parameters.values() if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+def run_test(test, around, keep=()):
+    """keep: what the next test needs too"""
+    fine, left = False, None
+    try:
+        around.make(test.owners)
+        fine = test.body()
+    except (NeedsPytest, Skipped) as e:
+        left = e
+    except unittest.SkipTest:
+        left = Skipped()
+    except (Exception, SystemExit):
+        traceback.print_exc(file=sys.stdout)
+    try:
+        around.put_away(keep)
+    except (Exception, SystemExit):
+        traceback.print_exc(file=sys.stdout)
+        return False
+    if left:
+        raise left
+    return fine
+
+
+def run_case(case):
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=0).run(case)
+    # Not when a subTest of it is left out: the others ran.
+    if result.wasSuccessful() and any(left is case for left, _ in result.skipped):
+        raise Skipped
+    return result.wasSuccessful()
+
+
+def takes_nothing(function, but=0):
+    parameters = list(inspect.signature(function).parameters.values())[but:]
+    wanted = [p.name for p in parameters if p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
     if wanted:
         raise NeedsPytest(", ".join(wanted))
 
 
-def run_function(function):
+def awaited(got):
+    if inspect.iscoroutine(got) or inspect.isgenerator(got) or inspect.isasyncgen(got):  # nothing of it has run
+        if inspect.iscoroutine(got):
+            got.close()
+        raise NeedsPytest("it is async or a generator")
+    return True
+
+
+def run_plain(function):
+    """With what pytest calls around a function of a module."""
+    takes_nothing(function)
+    module = sys.modules[function.__module__]
+    hook(module, "setup_function", function)
     try:
-        got = function()
-        if inspect.iscoroutine(got) or inspect.isgenerator(got) or inspect.isasyncgen(got):  # nothing of it has run
-            if inspect.iscoroutine(got):
-                got.close()
-            raise NeedsPytest("it is async or a generator")
-        return True
-    except NeedsPytest:
-        raise
-    except unittest.SkipTest:
-        raise Skipped from None
-    except (Exception, SystemExit):
-        traceback.print_exc(file=sys.stdout)
-        return False
+        return awaited(function())
+    finally:
+        hook(module, "teardown_function", function)
 
 
 def run_method(cls, name):
     """With what pytest calls around the method of a plain class."""
-
-    module = sys.modules[cls.__module__]
-
-    def body():
-        hook(module, "setup_module", module)
-        hook(cls, "setup_class")
-        try:
-            one = cls()
-            hook(one, "setup_method", getattr(one, name))
-            try:
-                return getattr(one, name)()
-            finally:
-                hook(one, "teardown_method", getattr(one, name))
-        finally:
-            hook(cls, "teardown_class")
-            hook(module, "teardown_module", module)
-
-    wanted = [p for p in list(inspect.signature(getattr(cls, name)).parameters)[1:]]
-    if wanted:
-        raise NeedsPytest(", ".join(wanted))
-    return run_function(body)
+    one = cls()
+    method = getattr(one, name)
+    takes_nothing(method)
+    hook(one, "setup_method", method)
+    try:
+        return awaited(method())
+    finally:
+        hook(one, "teardown_method", method)
 
 
 # --- which lines one of them runs --------------------------------------------------------------------------------
@@ -265,7 +320,7 @@ def run(test, out):
             passed = by_pytest("-q", test)[0] == 0
         else:
             path = test.split("::")[0]
-            passed = dict(cases(path, load(path)))[test]()
+            passed = run_test(dict(cases(path, load(path)))[test], Around())
     except Skipped:
         passed = True
     except Exception:
@@ -318,7 +373,7 @@ def run_all(args):
         said = io.StringIO()
         try:
             with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                found = [(name, run) for name, run in cases(path, load(path)) if asked_for(name, args)]
+                found = [(name, test) for name, test in cases(path, load(path)) if asked_for(name, args)]
         except unittest.SkipTest:
             skipped += 1
             continue
@@ -329,11 +384,13 @@ def run_all(args):
             print(f"--- {path}\n{said.getvalue()}{traceback.format_exc()}")
             failed.append(f"ERROR {path} - {type(e).__name__}: {e}")
             continue
-        for name, run in found:
+        around = Around()
+        for at, (name, test) in enumerate(found):
             said = io.StringIO()
+            keep = found[at + 1][1].owners if at + 1 < len(found) else ()
             try:
                 with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-                    fine = run()
+                    fine = run_test(test, around, keep)
             except NeedsPytest as e:
                 left_out.append(f"{name} - needs pytest ({e})")
                 continue

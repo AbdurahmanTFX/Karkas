@@ -611,7 +611,7 @@ TEST_CASE("drift: which file an include means is what the project's build finds"
   };
   CHECK(d02().empty());  // it may be the one that is linked
   built("-Iblocks/two/api -Iblocks/one/api");
-  CHECK(d02() == "blocks/pump/impl/pump.cpp:1: E D02 pump: includes two api without link\n");
+  CHECK(d02() == "blocks/pump/impl/pump.cpp:1: E D02 pump: includes two api without link (by compile_commands.json: if it is an old one, configure the build again)\n");
   built("-Iblocks/one/api -Iblocks/two/api");
   CHECK(d02().empty());
   // Neither of them: a file the build makes is found first.

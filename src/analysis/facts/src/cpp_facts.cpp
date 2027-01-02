@@ -797,6 +797,26 @@ bool has_more(const FileFacts& more, const FileFacts& less) {
   return a.size() > b.size() && std::ranges::includes(a, b);
 }
 
+// What was read without the macros stays as it is: a macro written out may be the name of a call, and the hash of a definition is that of its text.
+void keep(FileFacts less, FileFacts& more) {
+  std::map<std::tuple<std::string, std::string, int, int>, DefFact*> defs;
+  for (auto& d : less.defs) defs.emplace(std::tuple(d.kind, d.name, d.from, d.to), &d);
+  for (auto& d : more.defs) {
+    if (const auto it = defs.find({d.kind, d.name, d.from, d.to}); it != defs.end()) d = *it->second;
+  }
+  std::map<std::tuple<std::string, std::string, std::string, int>, SymbolFact*> symbols;
+  for (auto& s : less.symbols) symbols.emplace(std::tuple(s.kind, s.scope, s.name, s.line), &s);
+  for (auto& s : more.symbols) {
+    if (const auto it = symbols.find({s.kind, s.scope, s.name, s.line}); it != symbols.end()) s = *it->second;
+  }
+  std::set<std::tuple<std::string, std::string, int>> refs;
+  for (const auto& r : more.refs) refs.emplace(r.kind, r.target, r.line);
+  for (auto& r : less.refs) {
+    if (!refs.contains({r.kind, r.target, r.line})) more.refs.push_back(std::move(r));
+  }
+  std::ranges::stable_sort(more.refs, {}, &RefFact::line);
+}
+
 // #include LIB_CONFIG_H with -DLIB_CONFIG_H="lib.h"
 void add_named_includes(std::string_view code, const std::map<std::string, std::string>& macros, std::vector<RefFact>& refs) {
   const auto known = refs.size();
@@ -827,7 +847,10 @@ FileFacts analyze_cpp(std::string_view text, bool api, std::string_view file, co
   auto facts = facts_of(content, api);
   if (build != nullptr && !build->macros.empty()) {
     if (const auto written_out = with_macros(content, {build->macros.begin(), build->macros.end()})) {
-      if (auto more = facts_of(*written_out, api); has_more(more, facts)) facts = std::move(more);
+      if (auto more = facts_of(*written_out, api); has_more(more, facts)) {
+        keep(std::move(facts), more);
+        facts = std::move(more);
+      }
     }
     add_named_includes(content, build->macros, facts.refs);
   }

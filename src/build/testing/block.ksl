@@ -42,12 +42,12 @@ inv     asked for the tests of some blocks it runs these alone where the project
 inv     beside C++ the tests of blocks in other languages run too, or it is said that nobody knows how
 part    run code=43f99482f851c958 run.cpp run.hpp
 part    build_and_test code=4ffe2d7ef2ba6b48 TestService::build_and_test TestService::compile_check find_compile_commands split_command syntax_only
-part    test_run code=2f0e2029646e51d4 FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
+part    test_run code=f375e3e9ad758b9e FileLock ITestService RegressionPlan TestRun TestService g_build_mu kHangs kNoCommand regression_plan test_service
 part    own code=c57f7e1f3c5a8300 own.cpp own.hpp
 part    check code=ed63c9f48bc8ee70 TestService::check TestService::check_project compress_test_output failed_tests_by_block no_pytest ticket_tests
-part    usual code=072bea6ca032fbfd usual.cpp usual.hpp commands.hpp
+part    usual code=fb275c0c81eb8e3b usual.cpp usual.hpp commands.hpp
 part    idle code=3a9e0efb9bcde009 idle_tests.cpp idle_tests.hpp
-part    beside code=aebe55270a1ca625 beside.cpp beside.hpp
+part    beside code=a4596a7f2391c0c3 beside.cpp beside.hpp
 give    run.G1 computes(run_target) ev=run_target,take_file,entry_script at=a7902c97b5ac79b8
 give    run.G2 orders(built_program) ev=program_candidates at=97b2c470423e26c3
 give    run.G3 sets(built_program, project_config) ev=adopt_sole_program at=7031678cd2cbd9c2
@@ -66,7 +66,7 @@ give    check.G4 reports(test_failure, reader) ev=compress_test_output at=3cbdf2
 give    usual.G1 computes(usual_tests) ev=usual_tests,by_python,by_node at=5efe391ab9f4ec01
 give    usual.G2 computes(narrowed_command) ev=tests_in,options_of at=160e91e45846053d
 give    idle.G1 computes(idle_test) ev=left_out,checks_something at=e00c3ad130d54ac5
-give    beside.G1 runs(project_tests) ev=tests_beside at=b096fcff530b9587
+give    beside.G1 runs(project_tests) ev=tests_beside at=d5ef0688995d860b
 give    beside.G2 computes(block_tests) ev=counted,join_tests at=93d0f437176a3446
 need    run.A1 stores(project_config) by=project.config
 need    build_and_test.A1 runs(project_tests)

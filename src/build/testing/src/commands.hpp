@@ -31,8 +31,9 @@ std::string tests_in(const std::filesystem::path& root, const std::string& comma
 
 // `cmake --build build && ctest -j4`: a call of ctest is its end, which takes more words.
 bool ends_in_ctest(const std::string& command);
-// Whatever else the command calls (`ctest; echo done`, `timeout 50 ctest | cat`), the tests it runs are those of ctest.
-bool only_ctest(const std::string& command);
+// Whatever else the command calls (`ctest; echo done`, `timeout 50 ctest | cat`), the tests it runs are those of ctest. The root says whether
+// `make test` is of a Makefile of the project.
+bool only_ctest(const std::filesystem::path& root, const std::string& command);
 // The name of a file says that it holds tests, as pytest and node look for them: test_ring.py, ring.test.js, ring.spec.ts, ring_test.go.
 bool names_test(const std::string& path);
 // Whether pytest is what the command starts and this machine has none. A shell says it with its exit code, Python in words;

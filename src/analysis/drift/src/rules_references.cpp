@@ -64,7 +64,14 @@ void references(CodeMap& m, CheckOutput& out) {
         } else if (t.role == "api" && f.role == "test" && owner != nullptr && m.makes_data_for(*owner, t.block)) {
           // Real data in a test, not made up: what is wanted of it (docs/adr/0091).
         } else if (t.role == "api" && !entry && !m.allowed[f.block].contains(t.block)) {
-          add(out, "D02", 'E', f.block, fmt::format("{} {} api without link", inc ? "includes" : "imports", t.block), f.path, r.line);
+          auto as_before = f;  // without the list another block may have been meant, and the list may be an old one
+          as_before.build = nullptr;
+          const auto guessed = inc && f.build ? m.included(as_before, r.target, r.system) : std::vector<CodeMap::Target>();
+          const bool told = std::ranges::any_of(guessed, [&](const CodeMap::Target& g) { return g.block == f.block || m.allowed[f.block].contains(g.block); });
+          add(out, "D02", 'E', f.block,
+                fmt::format("{} {} api without link{}", inc ? "includes" : "imports", t.block,
+                            told ? " (by compile_commands.json: if it is an old one, configure the build again)" : ""),
+                f.path, r.line);
         } else if (t.role == "api" && entry && f.role != "test" && !said(f, t.block) && unsaid.emplace(f.block, t.block).second) {
           add(out, "D02", 'W', f.block, fmt::format("uses {}, the card has no link: the schema does not show it", t.block), f.path, r.line);
         }

@@ -1,8 +1,10 @@
 #include "kk/analysis/commands.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <string_view>
 #include <system_error>
@@ -22,15 +24,18 @@ std::optional<fs::path> find_compile_commands(const fs::path& root, const projec
   cands.push_back(root / "compile_commands.json");
   cands.push_back(root / cfg.build_dir / "compile_commands.json");
   std::error_code ec;
-  std::vector<fs::path> under;
+  std::vector<std::pair<fs::file_time_type, fs::path>> under;
   if (fs::is_directory(root / cfg.build_dir, ec)) {
     for (auto it = fs::directory_iterator(root / cfg.build_dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
       std::error_code fec;
-      if (it->is_directory(fec) && fs::is_regular_file(it->path() / "compile_commands.json", fec)) under.push_back(it->path() / "compile_commands.json");
+      if (it->is_directory(fec) && fs::is_regular_file(it->path() / "compile_commands.json", fec)) {
+        under.emplace_back(fs::last_write_time(it->path() / "compile_commands.json", fec), it->path() / "compile_commands.json");
+      }
     }
   }
-  std::sort(under.begin(), under.end());
-  cands.insert(cands.end(), under.begin(), under.end());
+  // Of several builds the last one: the others may be from before a folder moved.
+  std::ranges::sort(under, [](const auto& a, const auto& b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+  for (auto& u : under) cands.push_back(std::move(u.second));
   for (const auto& c : cands) {
     if (fs::is_regular_file(c, ec)) return c;
   }
@@ -59,7 +64,7 @@ std::vector<std::string> split_words(const std::string& command) {
     } else if (c == '"' || c == '\'') {
       quote = c;
       any = true;
-    } else if (c == ' ' || c == '\t' || c == '\n') {
+    } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
       if (any) out.push_back(cur);
       cur.clear();
       any = false;
@@ -137,15 +142,26 @@ std::string language(const std::string& x) {
   return x.starts_with("c") || x.starts_with("objective-c") ? "c" : "";
 }
 
-// The words behind "@file", which stands for what is in the file.
-std::vector<std::string> with_answers(const CompileCommand& c) {
-  std::vector<std::string> out;
-  for (const auto& a : c.argv) {
-    const auto text = a.size() > 1 && a[0] == '@' ? base::read_file(c.dir / a.substr(1)) : Result<std::string>(std::string());
-    if (!text || text->empty()) out.push_back(a);
-    else std::ranges::move(split_words(*text), std::back_inserter(out));
+// The words behind "@file", which stands for what is in the file. It may name others, and itself.
+void add_words(const fs::path& dir, const std::vector<std::string>& argv, int depth, std::vector<std::string>& out) {
+  constexpr int kDeepest = 8;
+  for (const auto& a : argv) {
+    const auto text = a.size() > 1 && a[0] == '@' && depth < kDeepest ? text_at(dir / a.substr(1)) : std::nullopt;
+    if (!text) out.push_back(a);
+    else add_words(dir, split_words(*text), depth + 1, out);
   }
-  return out;
+}
+
+// --include-directory=folder is -Ifolder
+std::string in_short(const std::string& word) {
+  if (!word.starts_with("--")) return word;
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kLong{
+      {{"--include-directory-after", "-idirafter"}, {"--include-directory", "-I"}, {"--define-macro", "-D"}, {"--undefine-macro", "-U"}, {"--language", "-x"}}};
+  const auto eq = std::min(word.find('='), word.size());
+  for (const auto& [as, is] : kLong) {
+    if (std::string_view(word).substr(0, eq) == as) return std::string(is) + word.substr(std::min(eq + 1, word.size()));
+  }
+  return word;
 }
 
 }  // namespace
@@ -155,6 +171,14 @@ std::string language_by_name(const fs::path& file) {
   static const std::set<std::string> kCpp = {".cc", ".cp", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hp", ".hxx", ".h++", ".ipp", ".tpp", ".tcc", ".ixx", ".cppm", ".mm", ".cu", ".ii"};
   if (ext == ".C" || ext == ".H" || kCpp.contains(base::to_lower(ext))) return "cpp";
   return ext == ".c" ? "c" : "";
+}
+
+std::optional<std::string> text_at(const fs::path& p) {
+  constexpr std::uintmax_t kMost = 16 << 20;
+  std::error_code ec;
+  if (!fs::is_regular_file(p, ec) || fs::file_size(p, ec) > kMost || ec) return std::nullopt;
+  auto text = base::read_file(p);
+  return text ? std::optional(std::move(*text)) : std::nullopt;
 }
 
 const fs::path& Places::at(const fs::path& p) {
@@ -170,7 +194,8 @@ Told told_by(const CompileCommand& command, const fs::path& file) {
 
 Told told_by(const CompileCommand& command, const fs::path& file, Places& places) {
   Told out;
-  const auto argv = with_answers(command);
+  std::vector<std::string> argv;
+  add_words(command.dir, command.argv, 0, argv);
   static const std::set<std::string> kBefore = {"ccache", "sccache", "distcc", "icecc", "buildcache", "env", "time", "nice"};
   std::size_t at = 0;
   const auto sets_a_variable = [](const std::string& w) { return w.find('=') < w.find_first_of("/\\-"); };  // CCACHE_DIR=/tmp/c ccache g++
@@ -193,7 +218,7 @@ Told told_by(const CompileCommand& command, const fs::path& file, Places& places
     out.undefined.insert(name);
   };
   for (auto i = at + 1; i < argv.size(); ++i) {
-    auto a = argv[i];
+    auto a = in_short(argv[i]);
     if (msvc && a.size() > 1 && a[0] == '/') a[0] = '-';
     // -Ifolder and -I folder
     const auto value = [&](std::string_view option) -> std::optional<std::string> {
@@ -233,6 +258,7 @@ Told told_by(const CompileCommand& command, const fs::path& file, Places& places
       x = x.empty() ? "c++" : x;
     }
   }
+  if (!msvc) std::erase_if(out.folders, [&](const fs::path& f) { return std::ranges::contains(system, f); });  // GCC and Clang leave such a -I out
   out.folders.insert(out.folders.end(), system.begin(), system.end());
   out.folders.insert(out.folders.end(), after.begin(), after.end());
   const auto ext = file.extension();
@@ -244,16 +270,50 @@ Told told_by(const CompileCommand& command, const fs::path& file, Places& places
   return out;
 }
 
+namespace {
+
+// What stands in a comment or in a text over several lines, R"(...)", is no include: behind such a one the next line begins where this says.
+std::size_t behind_text(std::string_view text, std::size_t from) {
+  const auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+  for (auto i = from; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '\n') return i + 1;
+    const char next = i + 1 < text.size() ? text[i + 1] : '\0';
+    if (c == '/' && next == '*') {
+      const auto end = text.find("*/", i + 2);
+      if (end == std::string_view::npos) return text.size();
+      if (text.substr(i, end - i).contains('\n')) return end + 2;
+      i = end + 1;
+    } else if (c == '/' && next == '/') {
+      return std::min(text.find('\n', i), text.size() - 1) + 1;
+    } else if (c == '"' && i > from && text[i - 1] == 'R') {
+      const auto open = text.find('(', i);
+      if (open == std::string_view::npos) continue;
+      const auto end = text.find(")" + std::string(text.substr(i + 1, open - i - 1)) + "\"", open);
+      if (end != std::string_view::npos) i = end + open - i;  // at the quote
+    } else if (c == '"' || (c == '\'' && (i == from || !part(text[i - 1])))) {
+      auto end = i + 1;
+      while (end < text.size() && text[end] != c && text[end] != '\n') end += text[end] == '\\' ? 2 : 1;
+      if (end < text.size() && text[end] == c) i = end;
+    }
+  }
+  return text.size();
+}
+
+}  // namespace
+
 std::vector<std::string> includes_in(std::string_view text) {
   std::vector<std::string> out;
   const auto blank = [](std::string_view s) { return s.substr(std::min(s.find_first_not_of(" \t"), s.size())); };
   for (std::size_t from = 0; from < text.size();) {
     const auto end = std::min(text.find('\n', from), text.size());
     auto line = blank(text.substr(from, end - from));
-    from = end + 1;
-    if (!line.starts_with("#")) continue;
+    const bool include = line.starts_with("#") && blank(line.substr(1)).starts_with("include");
+    const auto opens = include ? text.find_first_of("\"<", from) : end;  // "a/*.h" begins no comment
+    const auto closes = opens < end ? text.find(text[opens] == '<' ? '>' : '"', opens + 1) : end;
+    from = behind_text(text, closes < end ? closes + 1 : from);
+    if (!include) continue;
     line = blank(line.substr(1));
-    if (!line.starts_with("include")) continue;
     line.remove_prefix(line.starts_with("include_next") ? 12 : 7);
     line = blank(line);
     if (line.empty()) continue;

@@ -53,9 +53,9 @@ std::string role_of(const project::Dirs& dirs, const fs::path& rel_in_block) {
 struct Includes {
   bool wanted = false;
   std::vector<Source> sources;
-  void take(const std::string& path, const std::string& text) {
+  void take(const std::string& path, std::string text) {
     const auto* lang = wanted ? project::language_of(path) : nullptr;
-    if (lang != nullptr && lang->id == "cpp") sources.push_back({path, includes_in(text)});
+    if (lang != nullptr && lang->id == "cpp") sources.push_back({path, std::move(text)});
   }
 };
 
@@ -85,7 +85,7 @@ void add_files_under(const project::Schema& schema, const fs::path& dir, const s
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
-    includes.take(f.path, *text);
+    includes.take(f.path, std::move(*text));
     out.push_back(std::move(f));
   }
 }
@@ -116,7 +116,7 @@ void add_listed_files(const project::Schema& schema, const project::Block& b, st
     f.hash = base::xxh3_hex(*text);
     f.lines = static_cast<int>(std::count(text->begin(), text->end(), '\n'));
     f.skeleton = text->find(kSkeletonMarker) != std::string::npos;
-    includes.take(f.path, *text);
+    includes.take(f.path, std::move(*text));
     out.push_back(std::move(f));
   }
 }

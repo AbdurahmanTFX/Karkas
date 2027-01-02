@@ -28,4 +28,7 @@ class Places {
 };
 Told told_by(const CompileCommand& command, const std::filesystem::path& file, Places& places);
 
+// What a command names may be a folder, a device without an end or gigabytes: then nothing.
+std::optional<std::string> text_at(const std::filesystem::path& p);
+
 }  // namespace kk::analysis

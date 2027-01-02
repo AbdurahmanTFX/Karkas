@@ -1,6 +1,7 @@
 // compile_commands.json: what the build of a project says of its files (docs/adr/0133).
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -45,7 +46,7 @@ struct Built {
   }
   std::map<std::string, analysis::FileBuild> read() const {
     std::vector<analysis::Source> sources;
-    for (const auto& p : order) sources.push_back({p, analysis::includes_in(test::read(d / p))});
+    for (const auto& p : order) sources.push_back({p, test::read(d / p)});
     return analysis::files_as_built(d.path(), cfg, sources);
   }
 };
@@ -96,6 +97,19 @@ TEST_CASE("commands: what stands in an answer file counts") {
   const auto t = analysis::told_by({d.path(), {"g++", "@inc.rsp", "@gone.rsp", "-c", "a.cpp"}}, d / "a.cpp");
   CHECK(names(t.folders) == Names{"/one"});
   CHECK(t.macros.at("TWO") == "2");
+  // One names another, an editor of Windows wrote it, and one names itself.
+  test::write(d / "a.rsp", "-I/one\r\n@b.rsp\r\n-I/three\r\n@a.rsp\r\n");
+  test::write(d / "b.rsp", "-I/two");
+  CHECK(names(analysis::told_by({d.path(), {"g++", "@a.rsp", "-c", "a.cpp"}}, d / "a.cpp").folders).size() >= 3);
+  CHECK(names(analysis::told_by({d.path(), {"g++", "@a.rsp", "-c", "a.cpp"}}, d / "a.cpp").folders)[1] == "/two");
+}
+
+TEST_CASE("commands: a folder that is as well one of the system stands among those only, and long words say the same as short ones") {
+  CHECK(names(told("g++ -I/one -I/two -isystem /one -c a.cpp").folders) == Names{"/two", "/one"});
+  const auto t = told("g++ --include-directory=/one --include-directory /two --define-macro=A=1 --undefine-macro B --include-directory-after=/late -c a.cpp");
+  CHECK(names(t.folders) == Names{"/one", "/two", "/late"});
+  CHECK(t.macros.at("A") == "1");
+  CHECK(t.undefined.contains("B"));
 }
 
 TEST_CASE("commands: a broken list says nothing, a broken entry is left out") {
@@ -112,6 +126,27 @@ TEST_CASE("commands: a broken list says nothing, a broken entry is left out") {
 TEST_CASE("commands: includes are found as they are written") {
   CHECK(analysis::includes_in("#include \"a.h\"\n  #  include <b/c.h> // x\n#include LIB_H\n#include_next <d.h>\n// #include \"no.h\"\nint include;\n#include\n#include \"open\n#include 3\n#if X\n#include \"e.h\"\r\n#endif") ==
         Names{"\"a.h\"", "<b/c.h>", "LIB_H", "<d.h>", "\"e.h\""});
+}
+
+TEST_CASE("commands: of several builds the list written last is taken") {
+  test::TempDir d{"lists"};
+  const auto at = [&](const std::string& name) { return d / "build" / name / "compile_commands.json"; };
+  for (const std::string name : {"debug", "release", "old"}) test::write(at(name), "[]");
+  const auto now = fs::last_write_time(at("debug"));
+  for (const auto& [name, age] : std::map<std::string, int>{{"debug", 5}, {"release", 1}, {"old", 9}}) fs::last_write_time(at(name), now - std::chrono::hours(age));
+  CHECK(analysis::find_compile_commands(d.path(), {}) == at("release"));
+  fs::last_write_time(at("debug"), now);
+  CHECK(analysis::find_compile_commands(d.path(), {}) == at("debug"));
+  test::write(d / "build/compile_commands.json", "[]");
+  fs::last_write_time(d / "build/compile_commands.json", now - std::chrono::hours(20));
+  CHECK(analysis::find_compile_commands(d.path(), {}) == d / "build/compile_commands.json");
+}
+
+TEST_CASE("commands: an include in a comment is none") {
+  CHECK(analysis::includes_in("/* #include \"a.h\"\n#include \"b.h\"\n */ #include \"c.h\"\n// /* no\n#include <d.h> /* \"here\"\n#include \"e.h\" */\n#include \"f/*.h\"\n#include <g.h>\n") ==
+        Names{"\"c.h\"", "<d.h>", "\"f/*.h\"", "<g.h>"});
+  CHECK(analysis::includes_in("const char* a = \"src/*.c\"; char q = '\"';\n#include \"b.h\"\nauto t = R\"x(\n#include \"no.h\"\n)\" \n)x\"; int n = 1'000;\n#include \"c.h\"\nint c = '/*';\n#include \"d.h\"") ==
+        Names{"\"b.h\"", "\"c.h\"", "\"d.h\""});
 }
 
 TEST_CASE("as built: an include means the file the build finds first") {
@@ -195,7 +230,7 @@ TEST_CASE("as built: a file compiled in two ways has both, and only what they ag
   Built p;
   p.file("win/sys.h", "int w;\n");
   p.file("unix/sys.h", "int u;\n");
-  p.file("src/a.c", "#include <sys.h>\n#include SYS_MORE\n");
+  p.file("src/a.c", "#include <sys.h>\n#include SYS_MORE\nAPI int a(void) SAME { return 1; END\n");
   p.file("src/more.h", "int m;\n");
   p.compile("src/a.c", "cc -I../win -DAPI= -DEND=} -DSAME= -DN=3 '-DSYS_MORE=\"more.h\"'");
   p.compile("src/a.c", "c++ -I../unix -DAPI=x -DSAME= '-DSYS_MORE=\"more.h\"'");
@@ -205,6 +240,109 @@ TEST_CASE("as built: a file compiled in two ways has both, and only what they ag
   CHECK(a.includes.at("<sys.h>") == Names{"unix/sys.h", "win/sys.h"});
   CHECK(a.includes.at("\"more.h\"") == Names{"src/more.h"});
   CHECK(a.macros == std::map<std::string, std::string>{{"SAME", ""}, {"SYS_MORE", "\"more.h\""}});
+}
+
+TEST_CASE("as built: a macro is said only of a file that names it") {
+  Built p;
+  p.file("src/a.c", "#include \"a.h\"\nint API a(void);\n");
+  p.file("src/b.c", "#include \"a.h\"\nint b; /* APIS */\n");
+  p.file("src/a.h", "int a OPEN;\n");
+  for (const std::string v : {"1", "2"}) {  // a commit, a time: another with each build
+    p.list = nlohmann::json::array();
+    for (const std::string f : {"a", "b"}) p.compile("src/" + f + ".c", "cc -DAPI= '-DOPEN={}' '-DSHA=\"" + v + "\"' '-DFILE_NAME=\"" + f + ".c\"'");
+    const auto r = p.read();
+    CHECK(r.at("src/a.c").macros == std::map<std::string, std::string>{{"API", ""}});
+    CHECK(r.at("src/b.c").macros.empty());
+    CHECK(r.at("src/a.h").macros == std::map<std::string, std::string>{{"OPEN", "{}"}});
+  }
+}
+
+TEST_CASE("as built: a header is of what every command that reaches it says, a file of its own command") {
+  Built p;
+  p.file("src/a.c", "#include \"x.h\"\nint OWN a;\n");
+  p.file("src/b.c", "#include \"x.h\"\nint OWN b;\n");
+  p.file("src/x.h", "int OWN x BOTH;\n");
+  p.compile("src/a.c", "cc -DOWN= -DBOTH=()");
+  p.compile("src/b.c", "cc '-DOWN=()' '-DBOTH=()'");
+  const auto r = p.read();
+  CHECK(r.at("src/a.c").macros == std::map<std::string, std::string>{{"OWN", ""}});
+  CHECK(r.at("src/b.c").macros == std::map<std::string, std::string>{{"OWN", "()"}});
+  CHECK(r.at("src/x.h").macros == std::map<std::string, std::string>{{"BOTH", "()"}});
+}
+
+TEST_CASE("as built: a header that is C++ by its name stays so, though a C file names it in an #ifdef __cplusplus") {
+  Built p;
+  p.file("src/low.c", "#include \"low.h\"\n");
+  p.file("src/low.h", "#ifdef __cplusplus\n#include \"low.hpp\"\n#endif\n");
+  p.file("src/low.hpp", "class Low {};\n");
+  p.compile("src/low.c", "cc");
+  const auto r = p.read();
+  CHECK(r.at("src/low.h").lang == "c");
+  CHECK_FALSE(r.contains("src/low.hpp"));
+}
+
+TEST_CASE("as built: a header the build passes on is the header of the project") {
+  // build/include/ring.hpp is what the files see: one that includes the real one, or a copy of it.
+  for (const std::string how : {"passes on", "copy"}) {
+    Built p;
+    p.file("user/user.cpp", "#include \"ring.hpp\"\n#include <core/ring.hpp>\n#include \"conf.h\"\n");
+    p.file("ring/include/ring.hpp", "int ring();\n");
+    p.file("old/ring.hpp", "int old();\n");
+    p.file("old/conf.h", "int of_old;\n");
+    const std::string text = how == "copy" ? "int ring();\n" : "// made\n#include \"" + (p.d / "ring/include/ring.hpp").generic_string() + "\"\n";
+    test::write(p.d / "build/include/ring.hpp", text);
+    test::write(p.d / "build/include/core/ring.hpp", how == "copy" ? text : "#include \"../../../ring/include/ring.hpp\"\n");
+    test::write(p.d / "build/include/conf.h", "int made;\n");  // another one of that name
+    p.compile("user/user.cpp", "c++ -Iinclude -I../old");
+    const auto r = p.read();
+    CHECK_MESSAGE(r.at("user/user.cpp").includes.at("\"ring.hpp\"") == Names{"ring/include/ring.hpp"}, how);
+    CHECK(r.at("user/user.cpp").includes.at("\"conf.h\"").empty());
+    CHECK(r.at("ring/include/ring.hpp").lang == "cpp");
+  }
+  // It names one of the project only through another folder: nothing is said, it is read as without a list.
+  Built p;
+  p.file("user/user.cpp", "#include \"ring.hpp\"\n");
+  p.file("ring/include/ring.hpp", "int ring();\n");
+  test::write(p.d / "build/include/ring.hpp", "#include <core/ring.hpp>\n");
+  p.compile("user/user.cpp", "c++ -Iinclude");
+  CHECK_FALSE(p.read().at("user/user.cpp").includes.contains("\"ring.hpp\""));
+}
+
+TEST_CASE("as built: what is no file is not read, a folder with the name of a header is none") {
+  Built p;
+  p.file("src/a.c", "#include <in.h>\n");
+  p.file("inc/in.h", "int in;\n");
+  fs::create_directories(p.d / "odd/in.h");
+  fs::create_directories(p.d / "build/unity.c");
+  p.compile("src/a.c", "cc -I../odd -I../inc @../odd");
+  p.compile("build/unity.c", "cc");
+  CHECK(p.read().at("src/a.c").includes.at("<in.h>") == Names{"inc/in.h"});
+#ifndef _WIN32
+  p.compile("../../../../../../../../dev/zero", "cc @/dev/zero");  // has no end
+  CHECK(p.read().at("src/a.c").lang == "c");
+#endif
+}
+
+TEST_CASE("as built: a thousand commands that each have a macro of their own are read at once") {
+  Built p;
+  std::string all;
+  for (int i = 0; i < 150; ++i) {
+    const auto n = std::to_string(i);
+    p.file("inc/h" + n + ".h", "#pragma once\n#include <h" + std::to_string(i + 1) + ".h>\n#include <h" + std::to_string((i * 7) % 150) + ".h>\n");
+    all += "#include <h" + n + ".h>\n";
+  }
+  auto list = nlohmann::json::array();
+  for (int i = 0; i < 1000; ++i) {
+    const auto f = "src/f" + std::to_string(i) + ".c";
+    p.file(f, all);
+    list.push_back({{"directory", (p.d / "build").string()}, {"file", (p.d / f).string()}, {"command", "cc -I../inc '-DFILE_NAME=\"" + f + "\"' -c " + f}});
+  }
+  test::write(p.d / "build/compile_commands.json", list.dump());
+  const auto from = std::chrono::steady_clock::now();
+  const auto r = p.read();
+  const auto took = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+  CHECK(r.at("inc/h149.h").lang == "c");
+  CHECK(took < 5.0);  // it was 20 times that
 }
 
 TEST_CASE("as built: no list, a broken one and one of another folder say nothing") {
@@ -227,8 +365,30 @@ TEST_CASE("as built: a project opened by a link is the same project") {
   p.compile("src/a.c", "cc -I../inc");
   test::TempDir other{"by_link"};
   fs::create_directory_symlink(p.d.path(), other / "way");
-  const auto r = analysis::files_as_built(other / "way", p.cfg, {{"src/a.c", {"<a.h>"}}, {"inc/a.h", {}}});
+  const auto r = analysis::files_as_built(other / "way", p.cfg, {{"src/a.c", "#include <a.h>\n"}, {"inc/a.h", "int a;\n"}});
   REQUIRE(r.contains("inc/a.h"));
   CHECK(r.at("inc/a.h").lang == "c");
+}
+
+TEST_CASE("as built: a folder or a file of the project that is a link is where the project has it") {
+  test::TempDir away{"away"};
+  test::write(away / "ring/include/ring.hpp", "int ring();\n");
+  test::write(away / "ring/src/ring.cpp", "#include \"ring.hpp\"\n");
+  Built p;
+  fs::create_directories(p.d / "blocks");
+  fs::create_directory_symlink(away / "ring", p.d / "blocks/ring");
+  p.order = {"blocks/ring/include/ring.hpp", "blocks/ring/src/ring.cpp"};
+  p.file("blocks/user/user.cpp", "#include \"ring.hpp\"\n#include \"shown.hpp\"\n");
+  p.file("blocks/user/real.hpp", "int real;\n");
+  p.file("old/shown.hpp", "int old;\n");
+  p.file("inc/shown.hpp", "int shown;\n");
+  fs::create_directories(p.d / "build/include");
+  fs::create_symlink(p.d / "inc/shown.hpp", p.d / "build/include/shown.hpp");
+  p.compile("blocks/user/user.cpp", "c++ -I../blocks/ring/include -Iinclude -I../old");
+  p.compile("blocks/ring/src/ring.cpp", "c++ -I../blocks/ring/include");
+  const auto r = p.read();
+  CHECK(r.at("blocks/user/user.cpp").includes.at("\"ring.hpp\"") == Names{"blocks/ring/include/ring.hpp"});
+  CHECK(r.at("blocks/user/user.cpp").includes.at("\"shown.hpp\"") == Names{"inc/shown.hpp"});
+  CHECK(r.at("blocks/ring/src/ring.cpp").includes.at("\"ring.hpp\"") == Names{"blocks/ring/include/ring.hpp"});
 }
 #endif

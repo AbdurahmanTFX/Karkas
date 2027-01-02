@@ -1918,6 +1918,8 @@
   the test data tied a Python block to the C++ build; `ctest 2>&1 | tail -5` passed for every block; `karkas done` said DONE of a block nobody had tested; the runner of plain Python tests never
   called `setUpClass` and let async tests pass unrun; an index written just before the repair of the index lost the names (its version is 5 now); `karkas code <block> <name>` did not find functions its
   own list named (T-0044); `blocks/` closed to the reader was "0 blocks, 0 errors" (T-0043). Left open: T-0046, T-0047.
+- **A third reader** found more, a test each: `ctest -j$(nproc)` and `bash -lc "ctest"` still passed for every block; a Python project whose tests are all skipped was DONE; `setUpClass` ran once for each
+  test; `karkas code` left out an overload whose head is written oddly.
 
 ## What the project's own build says (2027-01-02, ADR 0133, C-0154, C-0155)
 
@@ -1930,3 +1932,5 @@
 - Reading the list and following the includes takes 70 to 90 ms for 1300 files and 1.3 MB of commands with optimisation, and 8 to 24 ms when asked again in the same program. When a list appears,
   only headers whose language it tells, and files with macros that count, are read again.
 - A unity build and files a build makes (moc) bring the files of the project they include.
+- **What the third reader found here**, a test each (see ADR 0133): a correct list lost the link to a header the build passes on as a link, a copy or an include; a macro hid calls; a list with a macro
+  of its own for each file took more than 100 s at each check; a fifo in the list held the check for ever.

@@ -1,9 +1,11 @@
 #pragma once
 // Beside C++ that Karkas builds with CMake: the tests of the blocks in other languages, which ctest knows nothing of.
+#include <filesystem>
 #include <string>
 #include <vector>
 
 #include "kk/analysis/analyzer.hpp"
+#include "kk/base/process.hpp"
 #include "kk/build/runner.hpp"
 #include "kk/project/config.hpp"
 #include "kk/project/schema.hpp"
@@ -28,6 +30,9 @@ bool all_beside(const project::Schema& schema, const std::vector<analysis::CodeF
 
 // Karkas' own script of the plain tests of Python says its sum at the end. Without one a test ended the program before, whatever its exit code.
 bool ended_early(const base::RunResult& r);
+
+// The command runs the tests of a language whose runner says its sum, and by that sum it left every test out.
+bool all_skipped(const std::filesystem::path& root, const std::string& command, const base::RunResult& r);
 
 // The results of `more` added to `into`: a block with tests in two languages has one answer.
 void join_tests(std::vector<BlockTests>& into, const std::vector<BlockTests>& more);

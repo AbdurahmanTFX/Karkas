@@ -56,6 +56,26 @@ TEST_CASE("build says: a macro helps where the parser loses its way, and changes
   CHECK(hashes(analysis::analyze_cpp(plain, true, "x.cpp", &b)) == hashes(analysis::analyze_cpp(plain, true, "x.cpp")));
 }
 
+TEST_CASE("build says: what was read without the macros stays as it was, where they bring more") {
+  const analysis::FileBuild b{.lang = "cpp", .includes = {}, .macros = {{"LIB_CLASS", "class __attribute__((packed))"}, {"log_debug", "(void)"}, {"fetch_it", "(fetch_it)"}}};
+  const std::string text =
+      "LIB_CLASS Box { public: int a; };\n#include \"x.h\"\nint f(int a) { log_debug(a); return g(a); }\nnamespace user { int g(int a) { return fetch_it(a); } }\n";
+  const auto with = analysis::analyze_cpp(text, true, "x.cpp", &b), without = analysis::analyze_cpp(text, true, "x.cpp");
+  CHECK(std::ranges::any_of(with.defs, [](const auto& d) { return d.kind == "type" && d.name == "Box"; }));
+  CHECK(std::ranges::none_of(without.defs, [](const auto& d) { return d.name == "Box"; }));
+  for (const auto& d : without.defs) {
+    const auto it = std::ranges::find_if(with.defs, [&](const auto& x) { return x.kind == d.kind && x.name == d.name && x.from == d.from; });
+    REQUIRE(it != with.defs.end());
+    CHECK(it->hash == d.hash);
+    CHECK(it->calls == d.calls);
+  }
+  for (const auto& r : without.refs) {
+    CHECK(std::ranges::any_of(with.refs, [&](const auto& x) { return x.kind == r.kind && x.target == r.target && x.line == r.line; }));
+  }
+  CHECK(std::ranges::is_sorted(with.defs, {}, &analysis::DefFact::from));
+  CHECK(std::ranges::is_sorted(with.refs, {}, &analysis::RefFact::line));
+}
+
 TEST_CASE("build says: a macro hides no branch of an #if") {
   const analysis::FileBuild b{.lang = "c", .includes = {}, .macros = {{"HAVE_A", ""}, {"API", ""}}};
   const std::string text = "#ifdef HAVE_A\nint API a(void) { return g1(); }\n#else\nint API b(void) { return g2(); }\n#endif\n#ifndef HAVE_A\nint API c(void) { return g3(); }\n#endif\n";
