@@ -139,6 +139,24 @@ TEST_CASE("review: a file of the block is its own whatever letters its name has 
   CHECK_FALSE(base::contains(*none, "Outside this block"));
 }
 
+TEST_CASE("review: the diff is shown line by line as git gives it (T-0033)") {
+  BriefRig rig;
+  const auto file = rig.p / "blocks/dsp/chain/impl/steps.py";
+  test::write(file, "def a():\n    if x:\n        b()\n\n    c()\n");
+  git(rig.p.path(), {"init", "-q"});
+  const auto before = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
+  REQUIRE(before);
+  CHECK(base::contains(*before, "Changes (since the last commit):\n"));
+  CHECK_FALSE(base::contains(*before, "Diff of the block's files:\nfatal"));  // no commit: there is nothing to compare with
+  CHECK(base::contains(*before, "Diff of the block's files: git gives none (fatal: "));
+  git(rig.p.path(), {"add", "-A"});
+  git(rig.p.path(), {"commit", "-q", "-m", "start"});
+  test::write(file, "def a():\n    if x:\n        d()\n\n    c()\n");
+  const auto r = agents::make_review(rig.p.path(), rig.schema, rig.idx->snapshot(), "dsp.chain");
+  REQUIRE(r);
+  CHECK(base::contains(*r, "\n def a():\n     if x:\n-        b()\n+        d()\n \n     c()\n"));
+}
+
 TEST_CASE("brief: the folders of a block are named as the project calls them, with the files in them (T-0019, ADR 0100)") {
   test::FixtureCopy p("wavkit");
   test::give_own_folders(p.path());

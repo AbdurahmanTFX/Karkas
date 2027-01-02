@@ -83,28 +83,28 @@ std::string list_lines(const std::vector<std::string>& items, std::size_t max, s
   return out;
 }
 
+// What it answers; where it fails, why.
 std::string git(const fs::path& root, std::vector<std::string> args, bool* ok = nullptr) {
-  std::vector<std::string> argv = {"git", "-c", "core.quotePath=false", "-C", root.string()};
-  argv.insert(argv.end(), args.begin(), args.end());
-  auto r = base::run({argv, root, std::chrono::seconds(30)});
-  if (ok != nullptr) *ok = r && r->ok();
-  return r ? r->output : std::string();
+  base::RunOptions o;
+  o.argv = {"git", "-c", "core.quotePath=false", "-C", root.string()};
+  o.argv.insert(o.argv.end(), args.begin(), args.end());
+  o.cwd = root;
+  o.timeout = std::chrono::seconds(30);
+  o.errors_apart = true;  // what git says to its user is no part of the answer
+  const auto r = base::run(o);
+  const bool good = r && r->ok();
+  if (ok != nullptr) *ok = good;
+  return !r ? std::string() : good ? r->output : r->complaint();
 }
 
 // What git status --porcelain -z says: "XY name" with a zero behind it, and behind a renamed file the name it had, which is left out.
 // Without -z a name with a blank or with letters that are not ASCII stands in quotes.
 std::vector<std::pair<std::string, std::string>> changes_of(std::string_view status) {
-  const auto is_change = [](std::string_view s) {
-    constexpr std::string_view kLetters = " MTADRCUm?!";
-    return s.size() > 3 && kLetters.contains(s[0]) && kLetters.contains(s[1]) && s[2] == ' ';
-  };
   std::vector<std::pair<std::string, std::string>> out;
   for (bool was = false; !status.empty();) {
-    auto one = status.substr(0, status.find('\0'));
+    const auto one = status.substr(0, status.find('\0'));
     status.remove_prefix(std::min(one.size() + 1, status.size()));
-    if (std::exchange(was, false)) continue;
-    while (!is_change(one) && one.contains('\n')) one.remove_prefix(one.find('\n') + 1);  // what it says to the person comes before its answer, in lines
-    if (!is_change(one)) continue;
+    if (std::exchange(was, false) || one.size() < 4) continue;
     out.emplace_back(base::trim(one.substr(0, 2)), one.substr(3));
     was = one.substr(0, 2).find_first_of("RC") != std::string_view::npos;
   }
@@ -359,18 +359,19 @@ Result<std::string> make_review(const fs::path& root, const project::Schema& sch
     std::vector<std::string> args = {"diff", "--no-color", "--no-ext-diff", "HEAD", "--"};
     for (const auto& f : files) args.push_back(f);
     if (files.empty() && !b->external()) args.push_back(b->dir);
-    bool answered = false;
-    auto diff = git(root, args, &answered);
-    if (answered && !diff.starts_with("diff --")) {  // what it says to the person, and the diff if there is one
-      const auto from = diff.find("\ndiff --");
-      diff = from == std::string::npos ? std::string() : diff.substr(from + 1);
-    }
-    auto lines = base::split(diff, '\n');
-    if (!diff.empty()) {
+    bool told = true;
+    const auto diff = git(root, args, &told);
+    if (!told) {  // before the first commit
+      const auto why = base::split(diff, '\n');
+      out += fmt::format("Diff of the block's files: git gives none ({})\n", why.empty() ? std::string("no answer") : base::truncate_utf8(why.front(), 300));
+    } else if (!diff.empty()) {
       const std::size_t max = 200;
-      out += "Diff of the block's files:\n";
-      for (std::size_t i = 0; i < lines.size() && i < max; ++i) out += lines[i] + "\n";
-      if (lines.size() > max) out += fmt::format("... {} more lines (git diff HEAD -- <file>)\n", lines.size() - max);
+      const auto lines = static_cast<std::size_t>(std::ranges::count(diff, '\n')) + (diff.ends_with('\n') ? 0 : 1);
+      std::size_t end = 0;
+      for (std::size_t i = 0; i < std::min(lines, max); ++i) end = std::min(diff.find('\n', end), diff.size() - 1) + 1;
+      out += "Diff of the block's files:\n" + diff.substr(0, end);  // as it is: the blanks at the start of a line are of the code
+      if (!out.ends_with('\n')) out += '\n';
+      if (lines > max) out += fmt::format("... {} more lines (git diff HEAD -- <file>)\n", lines - max);
     }
   }
   auto issues = project::check_schema(schema);
