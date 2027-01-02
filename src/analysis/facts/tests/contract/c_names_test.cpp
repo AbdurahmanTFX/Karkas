@@ -1,6 +1,7 @@
 // C may name a variable with a word that C++ keeps for itself: const char* class. The grammar is that of C++ (T-0039).
 #include <doctest/doctest.h>
 
+#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -90,10 +91,67 @@ TEST_CASE("c names: what C++ means by its words stays what it is") {
 
 TEST_CASE("c names: what stands behind an arrow in C++ may be a type") {
   CHECK(facts("template <class T> auto f(T& a) -> decltype(a.b1()) { return b2(a); }\nauto l = [](auto x) -> typename X::type { return b3(x); };\n") ==
-        "function f 1-1: .b1 b2 |  | \ndata l 2-2: b3 | X type | \nfunction f auto, T& a\ncall b2:1\ncall b3:2\n");
+        "function f 1-1: .b1 b2 |  | \ndata l 2-2: b3 | X type | \nfunction f auto, T& a\ncall b1:1\ncall b2:1\ncall b3:2\n");
 }
 
 TEST_CASE("c names: a name that the file has already is not taken for another one") {
   const auto f = facts("int clas_(int a) { return a; }\nint f(int a) { int class; class = clas_(a); return b1(class); }\n");
   CHECK(f == "function clas_ 1-1:  |  | \nfunction f 2-2: b1 clas_ |  | \nfunction clas_ int, int a\nfunction f int, int a\ncall clas_:2\ncall b1:2\n");
+}
+
+// A word of C++ among the arguments of a macro says nothing of the same word elsewhere: wx/buffer.h lost all its classes.
+TEST_CASE("c names: in a file of C++ each word is the one of C++, whatever a macro is given") {
+  const std::map<std::string, std::string> said = {
+      {"template", "template <class T> struct S { int f() { return g(); } };"},
+      {"operator", "struct S { int operator()(int a) { return h(a); } S& operator=(const S& s) { return k(s); } bool operator<(int a) { return m(a); } };"},
+      {"new", "int f() { return h(new int); }\nint k(char* b) { return m(new (b) int); }"},
+      {"delete", "void f(int* p) { delete p; g(p); }\nvoid k(int* p) { delete[] p; m(p); }"},
+      {"decltype", "struct S { decltype(auto) f() { return g(); } };"},
+      {"not", "bool f(bool a) { return not a and g(a); }"},
+      {"compl", "int f(int a) { return compl a + g(a); }"},
+      {"try", "int f() { try { g(); } catch (...) { h(); } return 1; }"},
+      {"throw", "int f() { throw g(); }\nint k() throw() { return m(); }"},
+      {"class", "class S { int f() { return g(); } };"},
+      {"typename", "template <typename T> struct S { typename T::x f() { return g(); } };"},
+      {"namespace", "namespace n { int f() { return g(); } }"},
+      {"explicit", "struct S { explicit S(int a) : b(g(a)) {} int b; };"},
+      {"virtual", "struct S { virtual int f() { return g(); } };"},
+      {"mutable", "struct S { mutable int a = g(); int f() { return h(); } };"},
+      {"using", "using A = int;\nint f() { return g(); }"},
+      {"concept", "template <class T> concept C = true;\nint f() { return g(); }"},
+      {"requires", "template <class T> requires true int f(T a) { return g(a); }"},
+  };
+  for (const auto& [word, code] : said) {
+    CAPTURE(word);
+    const auto want = facts("int z;\n" + code + "\n").substr(facts("int z;\n").size());
+    REQUIRE(base::contains(want, "call "));
+    for (const std::string line : {"LIB_A(-Wno-x-@-y);", "LIB_A(x-@);", "LIB_A(1, @);", "LIB_A(@);"}) {
+      CAPTURE(line);
+      const auto got = facts(with(line, word) + "\n" + code + "\n");
+      for (std::size_t from = 0; from < want.size();) {  // each line of it
+        const auto to = want.find('\n', from);
+        CHECK(base::contains("\n" + got, "\n" + want.substr(from, to - from + 1)));
+        from = to + 1;
+      }
+    }
+  }
+  const auto f = facts("template <int N, typename = E<sizeof...(N) >= 2>, typename = E<(N == 2)>> int f(int a) { return g(a); }\n");
+  CHECK(base::contains(f, "function f 1-1: g | E | \n"));
+  CHECK(f.ends_with(", int a\ncall g:1\n"));
+}
+
+TEST_CASE("c names: a header for both languages keeps to each of them") {
+  const auto f = facts("#ifdef __cplusplus\nclass K { int f() { return g1(); } };\nextern \"C\" {\n#endif\nstruct S { int class; int *new; };\nstatic int f(struct S *s, int class) { s->class = class; return g2(class, s->new); }\n#ifdef __cplusplus\n}\n#endif\n");
+  CHECK(base::contains(f, "type K 2-2: "));
+  CHECK(base::contains(f, "function f 6-6: g2 | S | \n"));
+  CHECK(base::contains(f, "function f int, struct S * s, int class\n"));
+}
+
+TEST_CASE("c names: a function and a type of C may have such a name, also where nothing else does") {
+  CHECK(facts("int new(int a) { return b1(a); }\nint h(int a) { return new(a); }\nstruct x *delete(int a) { return b2(a); }\nvoid k(void) { delete(1); }\n") ==
+        "function new 1-1: b1 |  | \nfunction h 2-2: new |  | \nfunction delete 3-3: b2 | x | \nfunction k 4-4: delete |  | \nfunction new int, int a\nfunction h int, int a\nfunction delete struct x *, int a\nfunction k void\n"
+        "call b1:1\ncall new:2\ncall b2:3\ncall delete:4\n");
+  const auto f = facts("typedef int template;\ntemplate t1(template a) { return b1(a); }\nint t2(int class, int n) { return tab[n] < class && n > 0; }\n");
+  CHECK(base::contains(f, "function t1 2-2: b1 | template | \n"));
+  CHECK(base::contains(f, "function t2 3-3:  | tab | \n"));
 }

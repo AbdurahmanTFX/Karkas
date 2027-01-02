@@ -7,25 +7,26 @@
 #include <vector>
 
 #include "cpp_tokens.hpp"
+#include "kk/base/text.hpp"
 
 namespace kk::analysis {
 
 namespace {
 
-// Words of C++, each with the signs that never stand behind it there: const char* class; f(new, 1); class->name. "A" is "->".
+// Words of C++, each with the signs that stand behind it only where it is a name: const char* class; f(new, 1); class->name. "A" is "->".
 const std::map<std::string_view, std::string_view> kBehind = {
-    {"class", "),;=.]}*+/%|&?!<>^-A"},  // not in template <class, class = int>
-    {"typename", "),;=.]}*+/%|&?!<>^-A"},
-    {"template", "),;=.]}*+/%|&?!>^-:A"},
-    {"namespace", "),;=.]}*+/%|&?!<>^-:A"},
+    {"class", "),;=.]}*+/%|&?!<>^-[A"},
+    {"typename", "),;=.]}*+/%|&?!<>^-[A"},
+    {"template", "),;=.]}*+/%|&?!>^-:[A"},
+    {"namespace", "),;=.]}*+/%|&?!<>^-:[A"},
     {"new", "),;=.]}*+/%|&?!<>^-:[A"},
-    {"delete", "),;=.]}/%|?<>^:A"},  // delete *p; and = delete;
+    {"delete", "),;=.]}/%|?<>^:A"},  // delete *p;
     {"decltype", "),;=.]}*+/%|&?!<>^-:[A"},
-    {"try", "),;=.]}*+/%|&?!<>^-[(A"},
+    {"try", "),;=.]}*+/%|&?!<>^-[A"},
     {"throw", "),=.]A"},
     {"operator", ");."},
     {"explicit", "),;=.]}*+/%|&?!<>^-:[A"},
-    {"virtual", "),;=.]}+/%|?!<>^-:[A"},
+    {"virtual", "),;=.]}*+/%|&?!<>^-:[A"},
     {"mutable", "),;=.]}*+/%|&?!<>^:"},  // [] mutable -> int
     {"using", "),;=.]}*+/%|&?!<>^-:[A"},
     {"concept", "),;=.]}*+/%|&?!<>^-:[A"},
@@ -33,7 +34,124 @@ const std::map<std::string_view, std::string_view> kBehind = {
     {"compl", "),;=.]}A"},
     {"not", "),;=.]}A"},
 };
-const std::set<std::string_view> kTags = {"struct", "union", "enum"};
+
+using Words = std::set<std::string_view>;
+const Words kTags = {"struct", "union", "enum"};
+
+// Reads the code once: where such words stand, and whether it is C++ after all.
+class Reader {
+ public:
+  explicit Reader(std::string_view code) : code_(code), in_(code) {}
+
+  struct Word {
+    std::vector<std::size_t> at;
+    bool name = false;  // somewhere it is surely one
+  };
+  std::map<std::string_view, Word> words;
+
+  // False where the code is C++: then each of these words is its own.
+  bool read() {
+    for (Token t = in_.next(true); t.kind != 0; t = in_.next(true)) {
+      if (t.kind == '#') {
+        line(base::trim(view(t).substr(1)));
+        continue;
+      }
+      if (!for_cpp()) {
+        if (t.kind == 'q' && before_.kind != '[') return false;  // [[gnu::packed]] is C too
+        if (t.kind == 'w' && word(t)) return false;
+      }
+      if (t.kind == '(') ++depth_;
+      if (t.kind == ')' && depth_ > 0) --depth_;
+      before_ = last_;
+      last_ = t;
+    }
+    return true;
+  }
+
+ private:
+  [[nodiscard]] std::string_view view(const Token& t) const { return code_.substr(t.from, t.to - t.from); }
+  [[nodiscard]] bool arrow(const Token& t) const { return t.kind == '-' && code_.substr(t.from).starts_with("->"); }
+
+  // #ifdef __cplusplus: what stands in it is not for C.
+  void line(std::string_view said) {
+    if (said.starts_with("if")) {
+      const bool asks = said.contains("__cplusplus"), no = said.starts_with("ifndef") || said.contains("!");
+      branches_.push_back({asks && !no, asks && no});
+    } else if (said.starts_with("el") && !branches_.empty()) {
+      branches_.back() = {branches_.back().second, false};
+    } else if (said.starts_with("endif") && !branches_.empty()) {
+      branches_.pop_back();
+    }
+  }
+  [[nodiscard]] bool for_cpp() const { return std::ranges::any_of(branches_, &std::pair<bool, bool>::first); }
+
+  // Says whether only C++ has the word in such a place.
+  bool word(const Token& t) {
+    const auto w = view(t);
+    const auto said = last_.kind == 'w' ? view(last_) : std::string_view();
+    Tokens ahead = in_;
+    const Token next = ahead.next();
+    const bool member = (last_.kind == '.' && before_.kind != '.') || (last_.kind == '>' && arrow(before_) && before_.to == last_.from);  // s->new(1)
+    if (!member && is_cpp(w, said, next, ahead)) return true;
+    const auto rule = kBehind.find(w);
+    if (rule == kBehind.end()) return false;
+    auto& found = words[rule->first];
+    found.at.push_back(t.from);
+    const bool type = (last_.kind == 'w' && !is_statement(said)) || (last_.kind == '*' && before_.kind == 'w' && !is_statement(view(before_)));
+    found.name = found.name || member || kTags.contains(said) || rule->second.contains(arrow(next) ? 'A' : next.kind) || (type && next.kind == '(');  // int new(int a)
+    return false;
+  }
+
+  [[nodiscard]] static bool is_statement(std::string_view w) { return w == "return" || w == "else" || w == "do" || w == "case" || w == "goto" || w == "sizeof"; }
+
+  bool is_cpp(std::string_view w, std::string_view said, const Token& next, Tokens ahead) const {
+    const auto one_of = [](char c, std::string_view of) { return of.contains(c); };
+    const bool begins = last_.kind == 0 || one_of(last_.kind, ";{}:>)");
+    const bool named = next.kind == 'w' || next.kind == 'q';
+    if (w == "template") return next.kind == '<' && depth_ == 0 && (begins || last_.kind == 'w');  // but for (; template < 5;)
+    if (w == "class") return next.kind == 'w' && (begins || said == "friend" || said == "enum" || said == "typedef" || said == "export");
+    if (w == "namespace") return (named || next.kind == '{') && (begins || said == "using" || said == "inline" || said == "export");
+    if (w == "public" || w == "private" || w == "protected") return next.kind == ':' && begins;
+    if (w == "static_cast" || w == "const_cast" || w == "reinterpret_cast" || w == "dynamic_cast") return next.kind == '<';
+    if (w == "operator") return is_operator(next, ahead) && (last_.kind == 'w' || last_.kind == 'q' || one_of(last_.kind, "&*>]")) && !is_statement(said) && !kTags.contains(said);
+    if (w == "typename") return named && last_.kind != '*' && last_.kind != 'w';
+    if (w == "using" || w == "explicit" || w == "virtual" || w == "mutable" || w == "concept") return (named || next.kind == '~') && (begins || said == "constexpr" || said == "inline");
+    if (w == "try") return next.kind == '{' && begins;
+    if (w == "catch") return next.kind == '(' && last_.kind == '}';
+    if (w == "throw") return (begins && (named || one_of(next.kind, "ns;"))) || (last_.kind == ')' && next.kind == '(');
+    if (w == "not" || w == "compl") return (named || next.kind == 'n') && (last_.kind != 'w' || is_statement(said) || said == "and" || said == "or");
+    if (w == "decltype") return next.kind == '(' && last_.kind != 'w' && last_.kind != '*';
+    if (w == "new") {
+      if (!one_of(last_.kind, "=(,{?:") && said != "return") return false;
+      for (int depth = next.kind == '(' ? 1 : 0; depth > 0;) {  // new (place) T
+        const Token t = ahead.next();
+        if (t.kind == 0 || t.kind == ';') return false;
+        depth += t.kind == '(' ? 1 : t.kind == ')' ? -1 : 0;
+      }
+      return named || (next.kind == '(' && ahead.next().kind == 'w');
+    }
+    if (w == "delete") {
+      if (next.kind == '[') return ahead.next().kind == ']';
+      return (begins && (named || next.kind == '*' || next.kind == '&')) || (before_.kind == ')' && last_.kind == '=');
+    }
+    return false;
+  }
+
+  // operator bool, operator==(, operator()(
+  static bool is_operator(const Token& next, Tokens ahead) {
+    if (next.kind == 'w' || next.kind == 's') return true;
+    Token t = ahead.next();
+    if (next.kind == '(' || next.kind == '[') return t.kind == (next.kind == '(' ? ')' : ']') && ahead.next().kind == '(';
+    for (int i = 0; i < 2 && std::string_view("=<>&|+-*").contains(t.kind) && t.kind != 0; ++i) t = ahead.next();
+    return t.kind == '(' && next.kind != ')' && next.kind != ';' && next.kind != ',' && next.kind != '.';
+  }
+
+  std::string_view code_;
+  Tokens in_;
+  Token before_, last_;                          // the two before the one that is read
+  int depth_ = 0;                                // in so many "("
+  std::vector<std::pair<bool, bool>> branches_;  // of each open #if: this branch is for C++, the next one is
+};
 
 // Where the word stands, as a whole.
 std::size_t word_in(std::string_view text, std::string_view word, std::size_t from = 0) {
@@ -46,73 +164,16 @@ std::size_t word_in(std::string_view text, std::string_view word, std::size_t fr
 }  // namespace
 
 CNames::CNames(std::string& code) {
-  struct Word {
-    std::vector<std::size_t> names, others;  // where it stands: surely a name, or before a sign that C++ may have there too
-    bool keyword = false;                    // somewhere it is surely the word of C++
-  };
-  const auto view = [&](const Token& t) { return std::string_view(code).substr(t.from, t.to - t.from); };
-  std::map<std::string_view, Word> found;
-  std::vector<char> open;  // the brackets; "<" of a list of template parameters only
-  Token before, last, t;   // the one before the last
-  Tokens in(code);
-  const auto arrow = [&](const Token& a) { return a.kind == '-' && code.compare(a.from, 2, "->") == 0; };
-  for (t = in.next(); t.kind != 0; before = last, last = t, t = in.next()) {
-    switch (t.kind) {
-      case '(':
-      case '[':
-      case '{': open.push_back(t.kind); break;
-      case ')':
-      case ']':
-      case '}':
-        while (!open.empty() && open.back() == '<') open.pop_back();
-        if (!open.empty()) open.pop_back();
-        break;
-      case ';':  // it was no list: template < 5;
-        while (!open.empty() && open.back() == '<') open.pop_back();
-        break;
-      case '<':
-        if (last.kind == ']' || (last.kind == 'w' && view(last) == "template") || (!open.empty() && open.back() == '<')) open.push_back('<');
-        break;
-      case '>':
-        if (!open.empty() && open.back() == '<' && last.kind != '-') open.pop_back();
-        break;
-      case 'w': {
-        const auto word = view(t);
-        const auto rule = kBehind.find(word);
-        if (rule == kBehind.end()) break;
-        const auto said = last.kind == 'w' ? view(last) : std::string_view();
-        auto& w = found[rule->first];
-        if (said == "operator" || (!open.empty() && open.back() == '<')) {
-          w.keyword = true;
-          break;
-        }
-        const Token next = Tokens(in).next();
-        const bool points = last.kind == '>' && arrow(before) && before.to == last.from && !(word == "decltype" && next.kind == '(');  // s->new(1), but f() -> decltype(x)
-        const bool member = points || (last.kind == '.' && before.kind != '.');
-        const bool tag = kTags.contains(said) && !(said == "enum" && word == "class");                                                  // struct class {, but enum class Color {
-        const bool begins = next.kind == 'w' || next.kind == 'n' || next.kind == 's' || next.kind == 'q' || next.kind == '{';
-        const bool attribute = next.kind == '[' && code.compare(next.from, 2, "[[") == 0;
-        const bool deleted = word == "delete" && last.kind == '=' && next.kind == ';';
-        if (word != "operator" && (tag || (member && !begins))) w.names.push_back(t.from);
-        else if (begins || attribute) w.keyword = true;
-        else (!deleted && rule->second.contains(arrow(next) ? 'A' : next.kind) ? w.names : w.others).push_back(t.from);
-        break;
-      }
-      default: break;
-    }
-  }
-  std::erase_if(found, [](const auto& f) { return f.second.names.empty(); });
-  if (found.empty()) return;
-  for (const auto& [word, w] : found) {
+  Reader in(code);
+  if (!in.read()) return;
+  for (const auto& [word, found] : in.words) {
+    if (!found.name) continue;
     std::string as;
     for (const char c : std::string_view("_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")) {
       as = std::string(word.substr(0, word.size() - 1)) + c;
       if (word_in(code, as) == npos) break;
     }
-    for (const auto at : w.names) code.replace(at, word.size(), as);
-    if (!w.keyword) {
-      for (const auto at : w.others) code.replace(at, word.size(), as);
-    }
+    for (const auto at : found.at) code.replace(at, word.size(), as);
     was_.emplace(std::move(as), word);
   }
 }

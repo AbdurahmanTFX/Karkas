@@ -43,9 +43,18 @@ TEST_CASE("refs: what a variable, a member and a parameter begin with is called 
   CHECK(calls("int g(int a = f1(), int b = f2());\nint h(int c = f3()) { return c; }\n") == "f1:1 f2:1 f3:2");
   CHECK(calls("static const row t[] = {\n  {\"a\", CAST(one)},\n  {\"b\", 0},\n};\n") == "CAST:2");
   CHECK(calls("struct R { int n; } r = {f1()};\nenum E { A = f2() };\n") == "f1:1 f2:2");
+  CHECK(calls("struct Q {\n  union { int u = f1(1); };\n  struct { int v = f2(); int w(int f) { return f(1) + f3(); } int x() { return f(2); } } s;\n};\ntypedef struct { int a = f4(3); } T;\n") == "f1:2 f2:3 f3:3 f:3 f4:5");
+  CHECK(calls("int a[f1(4)] = {f2()};\nvoid h() {\n  int b[f3()] = {1};\n}\nstruct A {\n  static_assert(f4(1) == 1);\n  using X = decltype(f5());\n};\nstatic_assert(f6());\n") == "f1:1 f2:1 f3:3 f4:6 f5:7 f6:9");
+  // noexcept(...) and -> decltype(...) belong to the head of a function wherever it stands, as in the calls of its definition.
+  CHECK(calls("void a() noexcept(f1());\nvoid b() noexcept(f2()) {}\nstruct K {\n  void c() noexcept(f3());\n  K() noexcept(f4()) : x(f5()) {}\n  auto d(int f) -> decltype(f6(f)) { return f(1); }\n  int x;\n};\ntemplate <class T, int N = f7()> struct V : B<f8(1)> {};\n") == "f1:1 f2:2 f3:4 f4:5 f5:5 f6:6 f7:9 f8:9");
+  CHECK(calls("void b() {\n  auto l = [f = f1(1), this](int a) { return f(a); };\n  f(2);\n}\n") == "f1:2 f:3");
+  // What a parameter or a variable points to is no function of that name.
+  CHECK(calls("int g(int f(int), int (*h)(int), int &&...k) { int (*m)(int) = f1(h); return f(1) + h(2) + k(3) + m(4) + f2(5); }\n") == "f1:1 f2:1");
   // These call nothing.
   CHECK(calls("int f(int);\nint (*g)(int);\nint h(int) noexcept(true);\nRing r(int);\n") == "");
-  CHECK(calls("template <class T> void f(T a) noexcept(noexcept(f1(a)));\nstruct K { void g() noexcept(noexcept(f2())) { f3(); } };\n") == "f1:1 f3:2");
+  CHECK(calls("template <class T> void f(T a) noexcept(noexcept(f1(a)));\nstruct K { void g() noexcept(noexcept(f2())) { f3(); } };\n") == "f1:1 f2:2 f3:2");
+  CHECK(calls("int lg(const char *f, ...) __attribute__((format(printf, 1, 2)));\nvoid *m(int) __attribute__((malloc, alloc_size(1)));\nstruct K { int a __attribute__((aligned(8))); };\nextern int b __attribute__((section(\".x\")));\n"
+              "void g() { int c __attribute__((aligned(8))); }\n[[deprecated(\"x\")]] int d();\n__declspec(align(8)) int e;\n") == "");
   CHECK(definitions("void g() noexcept(noexcept(f2())) { f3(); }\n") == "function g 1-1: f2 f3\n");
 }
 
@@ -66,4 +75,14 @@ TEST_CASE("refs: a file named by a macro is no include, for nobody knows which i
 TEST_CASE("refs: a statement outside of every function calls what it calls") {
   // The parser takes the macro for a type with its values, and what follows for code of the file.
   CHECK(calls("LIB_A {\n  g1();\n  if (a) { g2(); }\n  return g3();\n}\nint f() { return g4(); }\n") == "g1:2 g2:3 g3:4 g4:6");
+}
+
+TEST_CASE("refs: an expression may be as deep as it likes") {
+  const auto many = [](const std::string& x, int n) { std::string out; while (n-- > 0) out += x; return out; };
+  for (const std::string head : {"int a = ", "int g() { return "}) {
+    const std::string tail = head.contains('{') ? "; }\nint h() { return z(); }\n" : ";\nint h() { return z(); }\n";
+    CHECK(calls(head + "f(1)" + many("+f(1)", 60000) + tail).ends_with(" z:2"));
+    CHECK(calls(head + many("f(", 30000) + "1" + many(")", 30000) + tail).ends_with(" z:2"));
+  }
+  CHECK(calls("int a[] = " + many("{", 30000) + "f(1)" + many("}", 30000) + ";\nint h() { return z(); }\n") == "f:1 z:2");
 }

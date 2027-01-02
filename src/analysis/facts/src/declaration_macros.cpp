@@ -43,7 +43,6 @@ const WordSet kBuiltin = {"void", "bool", "char", "short", "int", "long", "float
 const WordSet kWithParentheses = {"__attribute__", "__attribute", "__declspec", "alignas", "_Alignas", "decltype", "__asm__", "__asm", "asm"};
 const WordSet kNoDeclaration = {"return", "goto", "throw", "using", "namespace", "co_return", "co_await", "co_yield", "delete", "new", "if", "else", "while", "for", "do", "switch",
                                 "case", "default", "try", "sizeof", "static_assert", "concept", "requires"};
-const WordSet kConventions = {"__cdecl", "__stdcall", "__fastcall", "__thiscall", "__vectorcall", "__clrcall", "__pascal"};  // the parser knows them before a body only
 const WordSet kKeys = {"class", "struct", "union", "enum"};
 const WordSet kLabels = {"public", "private", "protected"};
 const WordSet kBehindParameters = {"const", "volatile", "noexcept", "throw", "override", "final", "mutable"};
@@ -187,6 +186,7 @@ class Heads {
         if (macro_call()) return;
         declares_ = words_.size() > 1;
         end('(');
+        if (scopes_.empty() || !scopes_.back().type) old_parameters();
         parameters();
         over_ = true;
         return;
@@ -223,8 +223,6 @@ class Heads {
       if (w == "operator") operator_name();
     } else if (kPassed.contains(w)) {
       return;
-    } else if (kConventions.contains(w)) {
-      blank(t.from, t.to);
     } else if (w == "explicit") {
       explicit_ = true;
     } else if (kLabels.contains(w)) {
@@ -247,6 +245,8 @@ class Heads {
     } else if (w == "operator") {
       words_.push_back({t.from, t.to});
       operator_name();
+    } else if (w == "requires" && constrained_class()) {
+      return;
     } else if (kNoDeclaration.contains(w)) {
       macros(words_);  // FMT_EXPORT using ...
       body_.code = w != "namespace";
@@ -296,13 +296,17 @@ class Heads {
     }
   }
 
-  // void (LIB_CALL *hook)(int): `ahead` is behind the first "(".
+  // void (LIB_CALL *hook)(int), int (*LIB_CALL f(void))(int): `ahead` is behind the first "(".
   void pointer_macro(Tokens ahead) {
-    const Token w = ahead.next();
-    if (w.kind != 'w' || (!in_capitals(view(w)) && !kConventions.contains(view(w)))) return;
+    Token w = ahead.next();
+    const bool star = w.kind == '*';
+    if (star) w = ahead.next();
+    if (w.kind != 'w' || !in_capitals(view(w))) return;
     Token name = ahead.next();
-    if (name.kind == '*') name = ahead.next();
-    if (name.kind == 'w' && ahead.next().kind == ')' && ahead.next().kind == '(') blank(w.from, w.to);
+    if (!star && name.kind == '*') name = ahead.next();
+    if (name.kind != 'w') return;
+    const Token next = ahead.next();
+    if ((next.kind == ')' && ahead.next().kind == '(') || (star && next.kind == '(')) blank(w.from, w.to);
   }
 
   // LIB_DEPRECATED("...") int f(), int LIB_ATTR(1) f(), LIB_PUBLIC(int) f(), int n GUARDED_BY(mu). False where "(" begins the parameters of
@@ -331,7 +335,7 @@ class Heads {
       } else if (types > 0) {
         if (!ends(after)) return false;
       } else {
-        const bool keyword = kPassed.contains(name) || kConventions.contains(name) || kBuiltin.contains(name) || kKeys.contains(name) || kNoDeclaration.contains(name) || name == "operator" || name == "explicit";
+        const bool keyword = kPassed.contains(name) || kBuiltin.contains(name) || kKeys.contains(name) || kNoDeclaration.contains(name) || name == "operator" || name == "explicit";
         type_inside = one && ends(after) && !keyword && (scopes_.empty() || name != scopes_.back().name);
       }
     } else if (next.kind == '*' || next.kind == '&') {  // LIB_PUBLIC(lib_stream) *lib_open(void);
@@ -384,6 +388,40 @@ class Heads {
         return in_.go(from);
       }
     }
+  }
+
+  // template <class T> requires C<T> && (size<T> > 1) class Ring {: on to the class.
+  bool constrained_class() {
+    Tokens ahead = in_;
+    for (;;) {
+      const auto from = ahead.at();
+      const Token t = ahead.next();
+      if (t.kind == 0 || t.kind == '{' || t.kind == '}' || t.kind == ';') return false;
+      if ((t.kind == '(' && !skip(ahead, '(', ')')) || (t.kind == '<' && !skip(ahead, '<', '>'))) return false;
+      if (t.kind == 'w' && kKeys.contains(view(t))) {
+        in_.go(from);
+        return true;
+      }
+    }
+  }
+
+  // int f(a, b) int a; char *b; {: with the types of the parameters behind it, the way of C before 1989, the parser does not know it for a function.
+  void old_parameters() {
+    Tokens ahead = in_;
+    for (char kind = ','; kind != ')'; kind = ahead.next().kind) {
+      if (kind != ',' || ahead.next().kind != 'w') return;
+    }
+    const auto from = ahead.at();
+    std::size_t to = npos;
+    for (Token t = ahead.next(); t.kind != '{'; t = ahead.next()) {  // each a declaration
+      if (t.kind != 'w') return;
+      while (t.kind != ';') {
+        if (t.kind == 0 || t.kind == '{' || t.kind == '}' || t.kind == '=' || t.kind == 'q') return;
+        t = ahead.next();
+      }
+      to = t.to;
+    }
+    if (to != npos && view(from, to).find('#') == npos) blank(from, to);
   }
 
   // The constructor of the class it stands in, or Ring::Ring.
@@ -656,9 +694,20 @@ void end_statements(std::string& code) {
   }
 }
 
+// int __cdecl f(int a);: the parser knows these words before the body of a function only, and nobody asks for them.
+void blank_conventions(std::string& code) {
+  static const WordSet kConventions = {"__cdecl", "__stdcall", "__fastcall", "__thiscall", "__vectorcall", "__clrcall", "__pascal"};
+  if (std::ranges::none_of(kConventions, [&](std::string_view w) { return code.contains(w); })) return;
+  Tokens in(code);
+  for (Token t = in.next(); t.kind != 0; t = in.next()) {
+    if (t.kind == 'w' && kConventions.contains(std::string_view(code).substr(t.from, t.to - t.from))) code.replace(t.from, t.to - t.from, t.to - t.from, ' ');
+  }
+}
+
 }  // namespace
 
 void blank_declaration_macros(std::string& code, BlockMacros& blocks) {
+  blank_conventions(code);
   plain_tries(code);
   end_statements(code);
   Heads(code, blocks).read();

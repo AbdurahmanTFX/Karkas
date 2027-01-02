@@ -6,8 +6,11 @@
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -155,12 +158,12 @@ std::vector<std::pair<std::string, std::string>> params_of(TSNode plist, std::st
   return out;
 }
 
-std::string local_var_name(TSNode d, std::string_view src) {
+std::string local_var_name(TSNode d, std::string_view src, bool parameter) {
   for (int depth = 0; depth < 8 && !ts_node_is_null(d); ++depth) {
     auto t = type_of(d);
     if (t == "identifier") return text_of(d, src);
-    if (t == "function_declarator") return {};
     TSNode inner = field(d, "declarator");
+    if (t == "function_declarator" && !parameter && type_of(inner) != "parenthesized_declarator") return {};  // int f(int); but int (*callback)(int)
     if (ts_node_is_null(inner) && ts_node_named_child_count(d) > 0) inner = ts_node_named_child(d, ts_node_named_child_count(d) - 1);
     d = inner;
   }
@@ -219,72 +222,90 @@ struct Walker {
     (void)definition;
   }
 
-  void calls_in(TSNode n, std::set<std::string>& locals) {
-    auto t = type_of(n);
-    if (t == "compound_statement" || t == "lambda_expression") {
-      auto sub = locals;
-      each_named(n, [&](TSNode c) { calls_in(c, sub); });
-      return;
-    }
-    if (t == "init_declarator") {
-      TSNode val = field(n, "value");
-      if (!ts_node_is_null(val)) calls_in(val, locals);
-      if (auto v = local_var_name(field(n, "declarator"), src); !v.empty()) locals.insert(std::move(v));
-      return;
-    }
-    if (t == "parameter_declaration" || t == "optional_parameter_declaration") {
-      TSNode def = field(n, "default_value");
-      if (!ts_node_is_null(def)) calls_in(def, locals);
-      if (auto v = local_var_name(field(n, "declarator"), src); !v.empty()) locals.insert(std::move(v));
-      return;
-    }
-    if (t == "declaration") {
-      uint32_t cnt = ts_node_child_count(n);
-      for (uint32_t i = 0; i < cnt; ++i) {
-        TSNode c = ts_node_child(n, i);
-        if (!ts_node_is_named(c)) continue;
-        calls_in(c, locals);
-        if (std::string_view(ts_node_field_name_for_child(n, i) ? ts_node_field_name_for_child(n, i) : "") == "declarator" &&
-            type_of(c) != "init_declarator") {
-          if (auto v = local_var_name(c, src); !v.empty()) locals.insert(std::move(v));
-        }
+  // Not by calling itself: an expression may be as deep as it likes. `locals`: what the names around it stand for, and after it those of a declaration too.
+  void calls_in(TSNode start, std::set<std::string>& locals) {
+    using Names = std::shared_ptr<std::set<std::string>>;
+    struct Step {
+      TSNode n{};
+      Names locals;
+      enum { looked_at, declared, parameter } what = looked_at;  // a declared one: from here on its name is a local one
+    };
+    std::vector<Step> open{{start, Names(&locals, [](auto*) {})}}, next;
+    while (!open.empty()) {
+      const auto [n, names, what] = std::move(open.back());
+      open.pop_back();
+      if (what != Step::looked_at) {
+        if (auto v = local_var_name(n, src, what == Step::parameter); !v.empty()) names->insert(std::move(v));
+        continue;
       }
-      return;
-    }
-    if (t == "for_range_loop") {
-      auto sub = locals;
-      TSNode right = field(n, "right");
-      if (!ts_node_is_null(right)) calls_in(right, sub);
-      if (auto v = local_var_name(field(n, "declarator"), src); !v.empty()) sub.insert(std::move(v));
-      TSNode body = field(n, "body");
-      if (!ts_node_is_null(body)) calls_in(body, sub);
-      return;
-    }
-    if (t == "call_expression") {
-      TSNode f = field(n, "function");
-      std::string name;
-      std::string before;
-      if (!ts_node_is_null(f)) {
-        auto ft = type_of(f);
-        if (ft == "identifier") {
-          name = text_of(f, src);
-          if (locals.contains(name)) name.clear();
+      next.clear();
+      const auto look = [&](TSNode at, const Names& with) {
+        if (!ts_node_is_null(at)) next.push_back({at, with});
+      };
+      const auto declare = [&](TSNode at) {
+        if (!ts_node_is_null(at)) next.push_back({at, names, Step::declared});
+      };
+      const auto inside = [&] { return std::make_shared<std::set<std::string>>(*names); };
+      const auto t = type_of(n);
+      if (t == "attribute_specifier" || t == "attribute_declaration" || t == "ms_declspec_modifier") continue;  // __attribute__((format(printf, 1, 2)))
+      if (t == "compound_statement" || t == "lambda_expression" || t == "function_definition") {
+        const auto sub = inside();
+        each_named(n, [&](TSNode c) { look(c, sub); });
+      } else if (t == "lambda_capture_initializer") {  // [f = g()]
+        look(field(n, "right"), names);
+        declare(field(n, "left"));
+      } else if (t == "init_declarator") {
+        look(field(n, "declarator"), inside());  // int a[f()] = ...
+        look(field(n, "value"), names);
+        declare(field(n, "declarator"));
+      } else if (t == "parameter_declaration" || t == "optional_parameter_declaration" || t == "variadic_parameter_declaration") {
+        look(field(n, "default_value"), names);
+        if (TSNode d = field(n, "declarator"); !ts_node_is_null(d)) next.push_back({d, names, Step::parameter});
+      } else if (t == "declaration") {
+        for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
+          const TSNode c = ts_node_child(n, i);
+          if (!ts_node_is_named(c)) continue;
+          look(c, names);
+          const char* as = ts_node_field_name_for_child(n, i);
+          if (as != nullptr && std::string_view(as) == "declarator" && type_of(c) != "init_declarator") declare(c);
         }
-        if (ft == "field_expression") name = declarator_name(field(f, "field"), src, &before);
-        if (ft == "qualified_identifier" || ft == "template_function") name = declarator_name(f, src, &before);
+      } else if (t == "for_range_loop") {
+        const auto sub = inside();
+        look(field(n, "right"), sub);
+        if (TSNode d = field(n, "declarator"); !ts_node_is_null(d)) next.push_back({d, sub, Step::declared});
+        look(field(n, "body"), sub);
+      } else {
+        if (t == "call_expression") call(n, *names);
+        each_named(n, [&](TSNode c) { look(c, names); });
       }
-      if (!name.empty() && name != "noexcept") facts.refs.push_back(RefFact{line_of(n), "call", name, false, before});
+      std::ranges::move(std::views::reverse(next), std::back_inserter(open));
     }
-    each_named(n, [&](TSNode c) { calls_in(c, locals); });
   }
 
-  // The calls of what stands outside of a body: first values, values of an enum. The type with a body before a variable is walked by itself.
-  void calls_of(TSNode n) {
+  void call(TSNode n, const std::set<std::string>& locals) {
+    const TSNode f = field(n, "function");
+    if (ts_node_is_null(f)) return;
+    std::string name, before;
+    const auto ft = type_of(f);
+    if (ft == "identifier") name = text_of(f, src);
+    if (locals.contains(name)) return;
+    if (ft == "field_expression") name = declarator_name(field(f, "field"), src, &before);
+    if (ft == "qualified_identifier" || ft == "template_function") name = declarator_name(f, src, &before);
+    if (!name.empty() && name != "noexcept") facts.refs.push_back(RefFact{line_of(n), "call", name, false, before});
+  }
+
+  // The calls of what stands outside of a body: first values, values of an enum. `but`: what is walked by itself.
+  void calls_of(TSNode n, std::initializer_list<TSNode> but = {}) {
     std::set<std::string> locals;
-    const TSNode type = type_of(n).ends_with("declaration") ? field(n, "type") : TSNode{};
     each_named(n, [&](TSNode c) {
-      if (ts_node_is_null(type) || !ts_node_eq(c, type)) calls_in(c, locals);
+      if (std::ranges::none_of(but, [&](TSNode x) { return !ts_node_is_null(x) && ts_node_eq(c, x); })) calls_in(c, locals);
     });
+  }
+
+  // struct Ring { ... } ring, ring() { ... }: the type is one by itself. No node where it has no body.
+  static TSNode type_with_body(TSNode n) {
+    const TSNode ty = field(n, "type");
+    return !ts_node_is_null(ty) && type_of(ty).ends_with("_specifier") && !ts_node_is_null(field(ty, "body")) ? ty : TSNode{};
   }
 
   void walk(TSNode n, bool in_class) {
@@ -319,7 +340,10 @@ struct Walker {
         each_named(body, [&](TSNode c) { walk(c, true); });
         access.pop_back();
         ns.pop_back();
+      } else if (!ts_node_is_null(body)) {
+        calls_of(body);
       }
+      if (!ts_node_is_null(body)) calls_of(n, {name, body});  // what its bases are
       return;
     }
     if (t == "access_specifier") {
@@ -334,6 +358,7 @@ struct Walker {
     }
     if (t == "alias_declaration") {
       add(text_of(field(n, "name"), src), "alias", line_of(n));
+      calls_of(n);
       return;
     }
     if (t == "type_definition") {
@@ -350,7 +375,7 @@ struct Walker {
         auto tt = type_of(ty);
         if (tt == "class_specifier" || tt == "struct_specifier" || tt == "enum_specifier" || tt == "union_specifier") walk(ty, in_class);
       }
-      calls_of(n);
+      calls_of(n, {type_with_body(n)});
       // A declaration may hold several declarators; take every function declarator.
       uint32_t cnt = ts_node_child_count(n);
       for (uint32_t i = 0; i < cnt; ++i) {
@@ -361,23 +386,11 @@ struct Walker {
       return;
     }
     if (t == "function_definition") {
-      if (TSNode ty = field(n, "type"); !ts_node_is_null(ty) && type_of(ty).ends_with("_specifier") && !ts_node_is_null(field(ty, "body"))) walk(ty, in_class);  // struct Ring { ... } ring() { ... }
+      const TSNode type = type_with_body(n);
+      if (!ts_node_is_null(type)) walk(type, in_class);
       TSNode fn = find_fn_declarator(field(n, "declarator"));
-      std::set<std::string> locals;
-      if (!ts_node_is_null(fn) && !blocks->contains(declarator_name(field(fn, "declarator"), src))) {
-        function_like(n, fn, in_class, true);
-        TSNode plist = field(fn, "parameters");
-        if (!ts_node_is_null(plist)) {
-          calls_of(plist);  // int f(int a = g())
-          for (const auto& [pt, pn] : params_of(plist, src)) {
-            if (!pn.empty()) locals.insert(pn);
-          }
-        }
-      }
-      each_named(n, [&](TSNode c) {  // its body, and what a constructor begins with
-        const auto ct = type_of(c);
-        if (ct == "field_initializer_list" || ct == "try_statement" || ct == "compound_statement") calls_in(c, locals);
-      });
+      if (!ts_node_is_null(fn) && !blocks->contains(declarator_name(field(fn, "declarator"), src))) function_like(n, fn, in_class, true);
+      calls_of(n, {type});  // its parameters are known in its body, and in what a constructor begins with
       return;
     }
     if (t == "template_declaration" || t == "linkage_specification" || t == "declaration_list" ||
@@ -386,7 +399,7 @@ struct Walker {
       each_named(n, [&](TSNode c) { walk(c, in_class); });
       return;
     }
-    if (t.ends_with("_statement")) calls_of(n);  // a macro of the file, or a body the parser did not follow
+    if (t.ends_with("_statement") || t == "static_assert_declaration" || t == "template_parameter_list") calls_of(n);  // a macro of the file, or a body the parser did not follow
   }
 };
 

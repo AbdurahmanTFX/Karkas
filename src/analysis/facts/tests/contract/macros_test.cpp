@@ -283,6 +283,7 @@ TEST_CASE("macros: blocks that macros begin, one right behind the other, do not 
   CHECK(base::join(other.at(0).uses, " ") == "LIB_A LIB_C");
   CHECK(one.at(0).hash != again.at(0).hash);
   CHECK(found("struct T {\n  END { g1(); }\n  ~T() {}\n  NEW { g2(); }\n  int f() { return $0(); }\n};\n").starts_with("type T 1-6: "));
+  CHECK(found("template <class T> requires C<T> && (N<T> > 1)\nclass T {\n" + a + b + f + "};\n" + last).starts_with("type T 1-11: g1 g2\nfunction T::f 10-10: g4\nfunction last 12-12: z1\n"));
   // With an #if between them each is there once in a text, and a word behind the body of a method begins nothing.
   CHECK(found("class T {\n" + a + "#ifdef X\n" + b + "#endif\n" + f + "};\n" + last) == "type T 1-12: g1 g2\nfunction T::f 11-11: g4\nfunction last 13-13: z1\ng1:3 g2:8 g4:11 z1:13 ");
 }
@@ -297,6 +298,13 @@ TEST_CASE("macros: how a function is called on Windows says nothing of it, and c
   CHECK(definitions("extern int __cdecl __attribute__ ((__nothrow__,__returns_twice__)) set( R *buf,\n   E *frame );\nextern void LIB_NORETURN __cdecl jump( R *buf, int n );\n#define __TRY \\\n    do { F f; \\\n      do {\n"
                     "static inline E *push( E *frame )\n{\n#ifdef A\n    return g1();\n#else\n    return g2();\n#endif\n}\n") == "declaration set\ndeclaration jump\nmacro __TRY\nfunction push\n");
   CHECK(definitions("typedef int (__stdcall *hook)(int);\nstruct R { int (__cdecl *f)(int); };\nvoid __stdcall run(int (__cdecl *f)(int));\n") == "type hook\ntype R\ndeclaration run\n");
+  // Behind the star too, where a function gives back another one: what follows it was lost. And as a parameter it is no name.
+  for (const std::string word : {"__cdecl", "WINAPI"}) {
+    CAPTURE(word);
+    CHECK(definitions("int (*" + word + " f5(void))(int) { return g(1); }\nint f6(int a) { return g(a); }\nstruct R { int a; };\n").ends_with("function f6\ntype R\n"));
+  }
+  CHECK(symbols("void f(int __cdecl (*cb)(int), void (__stdcall *)(int));\n").starts_with("function f: void\n"));
+  CHECK(definitions("void f() {\n  typedef int (__stdcall *F)(int);\n  F a = (int (__stdcall *)(int))p;\n}\nint last() { return 1; }\n") == "function f\nfunction last\n");
 }
 
 TEST_CASE("macros: one that is a statement of its own is one in every function, whatever its head says of classes") {
@@ -330,6 +338,20 @@ TEST_CASE("macros: one that is a statement of its own is one in every function, 
     CHECK(found("  int a;\n") == "type K 1-4|function K::f 3-3|function last 5-5|");
   }
   CHECK(symbols("struct R __attribute__((cold)) *f(int a) { return 0; }\nstruct K __attribute__((aligned(8))) k = {1};\nint last();\n") == "function f: struct R __attribute__((cold)) *\nfunction last: int\n");
+}
+
+// The head of a function as C had it before 1989; the parser knew it with a __cdecl only.
+TEST_CASE("macros: the types of the parameters may stand between the head of a function and its body") {
+  for (const std::string head : {"int f(a) int a;", "int f(a)\nint a;", "int __cdecl f(a) int a;", "static int f(a, b) int a; struct R *b;", "f(a, b) char **a, (*b)();", "LIB_API LIB_T f(a) LIB_T a;", "int *f(a) register const unsigned char a[];"}) {
+    CAPTURE(head);
+    const auto f = analysis::analyze_cpp(head + " {\n  int c = g1(a);\n  return g2(c);\n}\nint last() { return z1(); }\n", true);
+    REQUIRE(f.defs.size() == 2);
+    CHECK(f.defs[0].name == "f");
+    CHECK(f.defs[0].kind == "function");
+    CHECK(base::join(f.defs[0].calls, " ") == "g1 g2");
+    CHECK(f.defs[1].name == "last");
+  }
+  CHECK(definitions("LIB_A(a) int b;\nint c;\nstruct R { int a; };\nint f(T);\nint g(T) noexcept;\nint d;\n") == "data b\ndata c\ntype R\ndeclaration f\ndeclaration g\ndata d\n");
 }
 
 TEST_CASE("macros: a type named like a try, and a function named like a catch, keep their names") {
